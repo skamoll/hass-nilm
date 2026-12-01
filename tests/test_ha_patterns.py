@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 if importlib.util.find_spec("homeassistant") is None:
     pytest.skip("homeassistant package not installed", allow_module_level=True)
 
+from aiohttp import ClientSession
 from homeassistant import bootstrap, loader
+from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.components.repairs import repairs_flow_manager
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
@@ -32,6 +36,7 @@ from custom_components.hass_nilm.const import (
     DOMAIN,
 )
 from custom_components.hass_nilm.discovery_manager import issue_id_for
+from custom_components.hass_nilm.panel import websocket_catalog
 
 
 def _cand(cid: str, power: float, dur: float, per_day: float, hint: str) -> dict:
@@ -58,14 +63,19 @@ def _cand(cid: str, power: float, dur: float, per_day: float, hint: str) -> dict
 
 
 @pytest.mark.asyncio
-async def test_new_pattern_is_asked_named_and_becomes_a_detector(tmp_path: Path) -> None:
+async def test_new_pattern_is_asked_named_and_becomes_a_detector(
+    tmp_path: Path, unused_tcp_port: int
+) -> None:
     (tmp_path / "custom_components").symlink_to(
         Path(__file__).resolve().parent.parent / "custom_components"
     )
     hass = HomeAssistant(str(tmp_path))
     hass.config.skip_pip = True
     loader.async_setup(hass)
-    await bootstrap.async_from_config_dict({}, hass)
+    await bootstrap.async_from_config_dict(
+        {"frontend": {}, "http": {"server_host": "127.0.0.1", "server_port": unused_tcp_port}},
+        hass,
+    )
     await hass.async_start()
     assert await async_setup_component(hass, "repairs", {})
 
@@ -100,6 +110,15 @@ async def test_new_pattern_is_asked_named_and_becomes_a_detector(tmp_path: Path)
         await hass.config_entries.async_add(entry)
         await hass.async_block_till_done()
         assert entry.state is ConfigEntryState.LOADED
+        panel = hass.data[DATA_PANELS]["hass-nilm"]
+        assert panel.require_admin
+        module_url = panel.config["_panel_custom"]["module_url"]
+        async with (
+            ClientSession() as client,
+            client.get(f"http://127.0.0.1:{unused_tcp_port}{module_url}") as response,
+        ):
+            assert response.status == 200
+            assert "hass-nilm-catalog" in await response.text()
 
         manager = hass.data[DOMAIN][entry.entry_id].patterns
         freezer = _cand("p70w_d16m", 70.0, 16.0, 38.0, "frío: compresor de nevera o congelador")
@@ -147,6 +166,24 @@ async def test_new_pattern_is_asked_named_and_becomes_a_detector(tmp_path: Path)
         coord = hass.data[DOMAIN][entry.entry_id]
         assert "congelador" in coord.engine.profiles  # entry reloaded with the new detector
         assert coord.patterns.data["patterns"]["p70w_d16m"]["status"] == "named"
+        non_admin = Mock()
+        non_admin.user.is_admin = False
+        message = {"id": 1, "type": "hass_nilm/catalog"}
+        with pytest.raises(Unauthorized):
+            websocket_catalog(hass, non_admin, message)
+        admin = Mock()
+        admin.user.is_admin = True
+        websocket_catalog(hass, admin, message)
+        response_id, snapshot = admin.send_result.call_args.args
+        assert response_id == 1
+        [line] = snapshot["lines"]
+        assert line["parent"] == "sensor.p03_power"
+        assert {item["id"] for item in line["profiles"]} == {"hervidor", "congelador"}
+        detected = next(item for item in line["profiles"] if item["id"] == "congelador")
+        assert detected["observed"]["power"][1] == 72.0
+        assert detected["power_entity"].startswith("sensor.")
+        [pending] = line["pending"]
+        assert pending["id"] == "p34w_d84m"
 
         # And ignores the other one.
         res = await flows.async_init(DOMAIN, context={"issue_id": lamp_issue})

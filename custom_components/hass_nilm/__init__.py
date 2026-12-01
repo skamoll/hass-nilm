@@ -12,6 +12,7 @@ from homeassistant.exceptions import ServiceValidationError, Unauthorized, Unkno
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import slugify
 
 from .const import (
@@ -51,6 +52,15 @@ PLATFORMS: list[Platform] = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
 ]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Expose the catalog when the Home Assistant frontend is configured."""
+    if "frontend" in hass.config.components:
+        from .panel import async_setup_panel
+
+        await async_setup_panel(hass)
+    return True
 
 
 async def _async_ensure_admin(hass: HomeAssistant, call: ServiceCall) -> None:

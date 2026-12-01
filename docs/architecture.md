@@ -27,6 +27,7 @@ The integration runs inside Home Assistant. The engine is Python with standard-l
 | [`engine/`](../custom_components/hass_nilm/engine/) | Typed samples and profiles, residual power, detector state, attribution, energy and history algorithms |
 | [`entity.py`](../custom_components/hass_nilm/entity.py), [`sensor.py`](../custom_components/hass_nilm/sensor.py), [`binary_sensor.py`](../custom_components/hass_nilm/binary_sensor.py) | Device topology, entity identity and published readings |
 | [`discovery_manager.py`](../custom_components/hass_nilm/discovery_manager.py), [`recorder_scanner.py`](../custom_components/hass_nilm/recorder_scanner.py), [`repairs.py`](../custom_components/hass_nilm/repairs.py) | Historical input, pattern persistence and naming, and on-demand scans |
+| [`panel.py`](../custom_components/hass_nilm/panel.py), [`frontend/`](../custom_components/hass_nilm/frontend/) | Sidebar catalog with an administrator-only data endpoint and bundled web assets |
 | [`tests/`](../tests/) and [`.github/workflows/`](../.github/workflows/) | Engine, structural and Home Assistant checks, plus HACS release packaging |
 
 ## Live evaluation
@@ -48,7 +49,7 @@ A `step` detector records the candidate timestamp at the rising edge, accumulate
 
 Configuration and discovery data have independent schemas. The coordinator currently reads older profile fields with defaults and accepts JSON or structured values for phases and programs. A future incompatible config-entry schema must migrate before coordinator setup. A discovery-store schema change must migrate before the learner reads or saves patterns. [Config flow](../custom_components/hass_nilm/config_flow.py) · [Coordinator](../custom_components/hass_nilm/coordinator.py) · [Upgrade compatibility](../CONTRIBUTING.md#upgrade-compatibility)
 
-The appliance catalog reads profiles from config-entry options and uses the discovery store for observed power and duration bands. Edits keep the existing appliance ID and reuse the options reload path, so entity identity remains stable. [Catalog options flow](../custom_components/hass_nilm/config_flow.py) · [Entity identity](../custom_components/hass_nilm/entity.py)
+The sidebar catalog combines profiles from config-entry options with observed power and duration bands from the discovery store. It reads live state from the existing Home Assistant entities. It opens native entity settings for profile management. The options flow keeps the existing appliance ID on edit and reuses the options reload path, so entity identity remains stable. [Sidebar adapter](../custom_components/hass_nilm/panel.py) · [Catalog options flow](../custom_components/hass_nilm/config_flow.py) · [Entity identity](../custom_components/hass_nilm/entity.py)
 
 ## Extension points
 

@@ -35,7 +35,11 @@ Run it on demand with the `hass_nilm.discover_patterns` action (returns the lear
 
 ## Managing appliances
 
-Open **Settings → Devices & Services → NILM Appliance Disaggregator → Configure → Appliances** for the relevant source line. Select a profile to inspect its power band, upstream sensor and downstream sub-meters. Profiles linked to discovery results also show the observed P10, median and P90 for power and run duration.
+Open **Appliances** in the Home Assistant sidebar to browse profiles across all source lines. The panel shows observed power and duration bands, recent cycle energy, and pending patterns. Observed bands use a common scale and show P10, the median, and P90. Profiles without observations show their configured power range. **Open profile settings** leads to the native Home Assistant configuration for that profile's line.
+
+Open **Settings → Devices & Services → Helpers** and look for a sensor created by hass-nilm on the relevant source line, such as its **Residual power** sensor. Open the sensor's settings (gear icon), choose the configuration option for **NILM Appliance Disaggregator**, and select **Appliances**. Home Assistant lists hass-nilm as a helper.
+
+Select a profile to inspect its power band, upstream sensor and downstream sub-meters. Profiles linked to discovery results also show the observed P10, median and P90 for power and run duration.
 
 Use **Edit profile** to rename or tune an appliance while keeping its detector ID and Home Assistant entity identities. **Delete profile** asks for confirmation before removing the detector. Unnamed patterns can be named or ignored in **Settings → System → Repairs**.
 

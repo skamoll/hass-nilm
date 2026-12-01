@@ -449,6 +449,21 @@ class PatternDiscovery:
     def as_dict(self) -> dict[str, Any]:
         return self.data
 
+    def appliance_stats(self, profile: dict[str, Any]) -> dict[str, Any] | None:
+        """Return the learned pattern, or the largest observed match for the profile."""
+        patterns = self.data["patterns"]
+        if origin := patterns.get(profile.get("learned_from")):
+            return origin["stats"]
+        return max(
+            (
+                pattern["stats"]
+                for pattern in patterns.values()
+                if pattern.get("appliance_id") == profile[CONF_APPLIANCE_ID]
+            ),
+            key=lambda observed: observed.get("events", 0),
+            default=None,
+        )
+
 
 def _time_clues(stats: dict[str, Any]) -> dict[str, str]:
     """Peak hours, busiest weekdays and last runs, in the user's words."""

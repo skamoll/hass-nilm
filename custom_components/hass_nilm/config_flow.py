@@ -456,22 +456,11 @@ class HassNilmOptionsFlow(OptionsFlow):
             return self.async_abort(reason="appliance_changed")
         merged = {**self.config_entry.data, **self.config_entry.options}
         coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
-        patterns = (
-            coordinator.patterns.as_dict()["patterns"]
+        stats = (
+            coordinator.patterns.appliance_stats(app)
             if (coordinator is not None and coordinator.patterns is not None)
-            else {}
+            else None
         )
-        stats = patterns.get(app.get("learned_from"), {}).get("stats")
-        if stats is None:
-            stats = max(
-                (
-                    pattern["stats"]
-                    for pattern in patterns.values()
-                    if pattern.get("appliance_id") == app[CONF_APPLIANCE_ID]
-                ),
-                key=lambda observed: observed.get("events", 0),
-                default=None,
-            )
         graph: dict[str, str] = {}
         if (
             stats
