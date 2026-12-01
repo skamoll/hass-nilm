@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -47,6 +49,12 @@ from .coordinator import NilmLineCoordinator, dict_to_appliance_profile
 from .discovery_manager import PatternDiscovery
 from .engine import Archetype
 from .recorder_scanner import async_scan_entity_history
+
+_LOGGER = logging.getLogger(__name__)
+
+# Engines of entries being reloaded, kept so running cycles survive the reload.
+_HANDOFF_KEY = f"{DOMAIN}_handoff"
+_HANDOFF_MAX_AGE_S = 300.0
 
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
@@ -260,6 +268,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry_type=dr.DeviceEntryType.SERVICE,
     )
     coordinator.line_device_id = line_device.id
+    handoff = hass.data.get(_HANDOFF_KEY, {}).pop(entry.entry_id, None)
+    if handoff is not None and time.monotonic() - handoff[0] <= _HANDOFF_MAX_AGE_S:
+        kept = coordinator.engine.adopt_runtime_state(handoff[1])
+        _LOGGER.debug("%s: kept running state of %s across reload", entry.title, kept)
     await coordinator.async_config_entry_first_refresh()
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
@@ -279,6 +291,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coord: NilmLineCoordinator | None = hass.data.get(DOMAIN, {}).get(entry.entry_id)
     if coord is not None:
         coord.async_stop_listeners()
+        hass.data.setdefault(_HANDOFF_KEY, {})[entry.entry_id] = (time.monotonic(), coord.engine)
         if coord.patterns is not None:
             await coord.patterns.async_shutdown()
 
@@ -295,3 +308,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 hass.services.async_remove(DOMAIN, svc)
             hass.data.pop(f"{DOMAIN}_services_registered", None)
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Drop the engine kept for a reload when the entry is deleted instead."""
+    hass.data.get(_HANDOFF_KEY, {}).pop(entry.entry_id, None)

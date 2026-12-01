@@ -93,6 +93,36 @@ class NilmLineEngine:
         det.last_cycle = prev_last_cycle
         self._detectors[profile.appliance_id] = det
 
+    def adopt_runtime_state(self, previous: NilmLineEngine) -> tuple[str, ...]:
+        """Carry live state over from the engine this one replaces (config entry reload).
+
+        A reload builds a fresh engine, so every detector would start ``off`` with no
+        history: a compressor already running becomes part of the baseline and its cycle
+        is lost. Detectors whose profile is unchanged keep their whole state; changed ones
+        keep only energy and last cycle. Residual history, silent-meter windows and the
+        daily balance carry over when the line config is unchanged.
+
+        Returns the appliance ids whose full state was kept.
+        """
+        same_line = previous.config == self.config
+        if same_line:
+            self._residual = previous._residual
+            self._silence = previous._silence
+            self._balance = previous._balance
+        same_skew = previous.config.skew_hold_s == self.config.skew_hold_s
+        kept: list[str] = []
+        for aid, old in previous._detectors.items():
+            new = self._detectors.get(aid)
+            if new is None:
+                continue
+            if same_skew and old.profile == new.profile:
+                self._detectors[aid] = old
+                kept.append(aid)
+            else:
+                new.restore_total_energy(old.total_energy_kwh)
+                new.last_cycle = old.last_cycle
+        return tuple(kept)
+
     def remove_profile(self, appliance_id: str) -> None:
         """Remove an appliance detector from the line."""
         self._detectors.pop(appliance_id, None)
