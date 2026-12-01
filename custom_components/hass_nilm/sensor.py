@@ -68,6 +68,46 @@ LINE_SENSORS: tuple[LineSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda f: f.unexplained_power_w,
     ),
+    LineSensorDescription(
+        key="imbalance_power",
+        translation_key="imbalance_power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda f: f.imbalance_w,
+    ),
+    LineSensorDescription(
+        key="energy_parent_today",
+        translation_key="energy_parent_today",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=3,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda f: f.energy_parent_today_kwh,
+    ),
+    LineSensorDescription(
+        key="energy_submeters_today",
+        translation_key="energy_submeters_today",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=3,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda f: f.energy_submeters_today_kwh,
+    ),
+    LineSensorDescription(
+        key="energy_imbalance_today",
+        translation_key="energy_imbalance_today",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=3,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda f: f.energy_imbalance_today_kwh,
+    ),
+    LineSensorDescription(
+        key="energy_closure",
+        translation_key="energy_closure",
+        native_unit_of_measurement="%",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda f: f.energy_closure_pct,
+    ),
 )
 
 

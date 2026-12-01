@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 
 
@@ -25,6 +25,8 @@ class SubmeterReading:
     submeter_id: str
     power_w: float
     timestamp: datetime | None = None
+    # Cumulative energy counter of the same meter, if any (enables silence detection).
+    energy_kwh: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +37,8 @@ class LineSample:
     parent_power_w: float
     submeters: tuple[SubmeterReading, ...] = ()
     current_a: float | None = None
+    # Local calendar day for the daily energy balance (defaults to timestamp.date()).
+    day: date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,3 +158,10 @@ class LineFrame:
     unexplained_power_w: float
     appliances: dict[str, ApplianceStatus] = field(default_factory=dict)
     completed_cycles: tuple[CompletedCycle, ...] = ()
+    # Energy audit (v0.3.0): signed parent - sub-meters, silent sub-meters, daily balance.
+    imbalance_w: float = 0.0
+    silent_submeters: tuple[str, ...] = ()
+    energy_parent_today_kwh: float = 0.0
+    energy_submeters_today_kwh: float = 0.0
+    energy_imbalance_today_kwh: float = 0.0
+    energy_closure_pct: float | None = None

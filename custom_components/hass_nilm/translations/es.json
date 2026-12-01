@@ -117,6 +117,21 @@
       },
       "appliance_last_cycle": {
         "name": "Último ciclo"
+      },
+      "imbalance_power": {
+        "name": "Desajuste padre menos submedidores"
+      },
+      "energy_parent_today": {
+        "name": "Energía del padre hoy"
+      },
+      "energy_submeters_today": {
+        "name": "Energía de submedidores hoy"
+      },
+      "energy_imbalance_today": {
+        "name": "Desajuste de energía hoy"
+      },
+      "energy_closure": {
+        "name": "Cierre energético de submedidores"
       }
     },
     "binary_sensor": {
@@ -125,6 +140,9 @@
       },
       "appliance_running": {
         "name": "En marcha"
+      },
+      "silent_submeter": {
+        "name": "Submedidor callado"
       }
     }
   },

@@ -12,7 +12,6 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 from homeassistant.util import slugify
 
-from .engine.known_loads import parse_known_loads
 from .const import (
     CONF_APPLIANCE_ID,
     CONF_APPLIANCE_NAME,
@@ -49,6 +48,7 @@ from .const import (
     DOMAIN,
 )
 from .engine import Archetype
+from .engine.known_loads import parse_known_loads
 
 
 def _line_schema(defaults: dict[str, Any]) -> vol.Schema:

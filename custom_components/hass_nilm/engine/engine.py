@@ -12,6 +12,7 @@ from .detectors import (
     build_detector,
     match_program_fingerprint,
 )
+from .energy_audit import DailyEnergyBalance, SilentSubmeterDetector
 from .models import (
     ApplianceProfile,
     ApplianceStatus,
@@ -19,6 +20,7 @@ from .models import (
     LineFrame,
     LineSample,
     SourceLineConfig,
+    SubmeterReading,
 )
 from .residual import ResidualTracker
 
@@ -63,6 +65,8 @@ class NilmLineEngine:
     ) -> None:
         self.config = config
         self._residual = ResidualTracker(config)
+        self._silence: dict[str, SilentSubmeterDetector] = {}
+        self._balance = DailyEnergyBalance(max_gap_s=config.max_integration_gap_s)
         self._detectors: dict[str, BaseApplianceDetector] = {}
         for prof in profiles:
             self.add_or_update_profile(prof)
@@ -100,7 +104,28 @@ class NilmLineEngine:
 
     def process_sample(self, sample: LineSample) -> LineFrame:
         """Feed one telemetry snapshot and return conservation-bounded statuses and events."""
+        # A sub-meter whose power disagrees with its own energy counter is silent:
+        # subtract the power its counter implies instead of the stale reading.
+        silent: list[str] = []
+        fixed: list[SubmeterReading] = []
+        for sub in sample.submeters:
+            det = self._silence.setdefault(sub.submeter_id, SilentSubmeterDetector())
+            verdict = det.update(sample.timestamp, sub.power_w, sub.energy_kwh)
+            if verdict.silent and verdict.energy_w is not None:
+                silent.append(sub.submeter_id)
+                fixed.append(replace(sub, power_w=verdict.energy_w))
+            else:
+                fixed.append(sub)
+        if silent:
+            sample = replace(sample, submeters=tuple(fixed))
+
         res = self._residual.update(sample)
+        balance = self._balance.update(
+            sample.timestamp,
+            sample.day or sample.timestamp.date(),
+            res.parent_power_w,
+            res.submeters_power_w,
+        )
 
         step_outputs: dict[str, DetectorStepOutput] = {}
         raw_powers: dict[str, float] = {}
@@ -191,4 +216,10 @@ class NilmLineEngine:
             unexplained_power_w=unexplained_w,
             appliances=statuses,
             completed_cycles=tuple(completed_cycles),
+            imbalance_w=round(res.parent_power_w - res.submeters_power_w, 2),
+            silent_submeters=tuple(sorted(silent)),
+            energy_parent_today_kwh=balance.parent_kwh,
+            energy_submeters_today_kwh=balance.submeters_kwh,
+            energy_imbalance_today_kwh=balance.imbalance_kwh,
+            energy_closure_pct=balance.closure_pct,
         )

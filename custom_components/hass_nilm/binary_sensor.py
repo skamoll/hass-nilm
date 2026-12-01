@@ -31,6 +31,27 @@ class NilmSkewGuardBinarySensor(NilmLineEntity, BinarySensorEntity):
         return None if frame is None else frame.skew_guard_active
 
 
+class NilmSilentSubmeterBinarySensor(NilmLineEntity, BinarySensorEntity):
+    """On when a sub-meter's reported power disagrees with its own energy counter."""
+
+    _attr_translation_key = "silent_submeter"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: NilmLineCoordinator) -> None:
+        super().__init__(coordinator, "silent_submeter")
+
+    @property
+    def is_on(self) -> bool | None:
+        frame = self.coordinator.data
+        return None if frame is None else bool(frame.silent_submeters)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, list[str]]:
+        frame = self.coordinator.data
+        return {"submeters": list(frame.silent_submeters) if frame is not None else []}
+
+
 class NilmApplianceRunningBinarySensor(NilmApplianceEntity, BinarySensorEntity):
     """Binary sensor indicating whether an appliance cycle/session is active."""
 
@@ -61,7 +82,10 @@ async def async_setup_entry(
 ) -> None:
     """Set up SourceLine and Appliance binary sensors."""
     coord: NilmLineCoordinator = hass.data[DOMAIN][entry.entry_id]
-    entities: list[BinarySensorEntity] = [NilmSkewGuardBinarySensor(coord)]
+    entities: list[BinarySensorEntity] = [
+        NilmSkewGuardBinarySensor(coord),
+        NilmSilentSubmeterBinarySensor(coord),
+    ]
     for aid, prof in coord.engine.profiles.items():
         entities.append(
             NilmApplianceRunningBinarySensor(coord, aid, prof.name, prof.archetype.value)

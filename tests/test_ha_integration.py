@@ -240,3 +240,70 @@ async def test_ha_known_switched_load_is_subtracted(tmp_path: Path) -> None:
         await hass.async_block_till_done()
     finally:
         await hass.async_stop()
+
+
+@pytest.mark.asyncio
+async def test_ha_silent_submeter_uses_energy_counter(tmp_path: Path) -> None:
+    """A child stuck at 6 W while its energy counter climbs is flagged and corrected."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.hass_nilm.engine import LineSample, SubmeterReading
+
+    (tmp_path / "custom_components").symlink_to(
+        Path(__file__).resolve().parent.parent / "custom_components"
+    )
+    hass = HomeAssistant(str(tmp_path))
+    hass.config.skip_pip = True
+    loader.async_setup(hass)
+    await bootstrap.async_from_config_dict({}, hass)
+    await hass.async_start()
+    try:
+        hass.states.async_set("sensor.id1_power", "2500", {"unit_of_measurement": "W"})
+        hass.states.async_set("sensor.hob_power", "6", {"unit_of_measurement": "W"})
+        hass.states.async_set("sensor.hob_energy", "1247.19", {"unit_of_measurement": "kWh"})
+        entry = ConfigEntry(
+            version=1,
+            minor_version=1,
+            domain=DOMAIN,
+            title="ID1",
+            data={
+                CONF_LINE_NAME: "ID1",
+                CONF_PARENT_POWER_ENTITY: "sensor.id1_power",
+                CONF_SUBMETER_ENTITIES: ["sensor.hob_power"],
+                CONF_SKEW_HOLD_S: 0.0,
+                CONF_MEDIAN_WINDOW: 1,
+            },
+            options={},
+            source="user",
+            unique_id="sensor.id1_power_id1",
+            discovery_keys={},
+            subentries_data=None,
+        )
+        await hass.config_entries.async_add(entry)
+        await hass.async_block_till_done()
+        coord = hass.data[DOMAIN][entry.entry_id]
+        assert coord.submeter_energy_ids == {"sensor.hob_power": "sensor.hob_energy"}
+
+        # Drive the engine through 12 minutes of a silent child (timestamps are synthetic).
+        t0 = dt_util.utcnow()
+        frame = None
+        kwh = 1247.19
+        for s in range(0, 720, 30):
+            sample = LineSample(
+                timestamp=t0 + timedelta(seconds=s),
+                parent_power_w=2500.0,
+                submeters=(SubmeterReading("sensor.hob_power", 6.0, None, round(kwh, 2)),),
+            )
+            frame = coord.engine.process_sample(sample)
+            kwh += 2300 * 30 / 3_600_000
+        assert frame is not None
+        assert frame.silent_submeters == ("sensor.hob_power",)
+        assert frame.submeters_power_w > 2000
+        assert frame.imbalance_w < 500
+
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+    finally:
+        await hass.async_stop()

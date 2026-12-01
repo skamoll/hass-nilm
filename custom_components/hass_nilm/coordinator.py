@@ -58,8 +58,6 @@ from .const import (
     HEARTBEAT_INTERVAL_SECONDS,
 )
 from .engine import (
-    known_load_power,
-    parse_known_loads,
     ApplianceProfile,
     Archetype,
     LineFrame,
@@ -69,6 +67,8 @@ from .engine import (
     ProgramFingerprint,
     SourceLineConfig,
     SubmeterReading,
+    known_load_power,
+    parse_known_loads,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -86,6 +86,18 @@ def state_to_watts(state: State | None) -> float | None:
     if unit == UnitOfPower.KILO_WATT or unit == "kW":
         return raw * 1000.0
     return raw
+
+
+def _energy_kwh(state: State | None) -> float | None:
+    """Energy counter in kWh (accepts Wh), or None when unknown."""
+    if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        return None
+    try:
+        value = float(state.state)
+    except (TypeError, ValueError):
+        return None
+    unit = str(state.attributes.get("unit_of_measurement", "kWh"))
+    return value / 1000.0 if unit == "Wh" else value
 
 
 def _parse_json_or_list(raw: Any) -> list[dict[str, Any]]:
@@ -179,6 +191,13 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
         merged = {**entry.data, **entry.options}
         self.parent_entity_id: str = str(merged[CONF_PARENT_POWER_ENTITY])
         self.submeter_entity_ids: tuple[str, ...] = tuple(merged.get(CONF_SUBMETER_ENTITIES, ()))
+        # Energy counter paired with each power sub-meter (Tongou: *_power / *_energy).
+        self.submeter_energy_ids: dict[str, str] = {}
+        for sub_eid in self.submeter_entity_ids:
+            if sub_eid.endswith("_power"):
+                cand = sub_eid.removesuffix("_power") + "_energy"
+                if hass.states.get(cand) is not None:
+                    self.submeter_energy_ids[sub_eid] = cand
         try:
             self.known_loads = parse_known_loads(
                 merged.get(CONF_KNOWN_LOADS) or merged.get(CONF_KNOWN_LOADS_JSON)
@@ -209,6 +228,7 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
             self.parent_entity_id,
             *self.submeter_entity_ids,
             *(load.entity_id for load in self.known_loads),
+            *self.submeter_energy_ids.values(),
         ]
         self._unsub_state_listener = async_track_state_change_event(
             self.hass,
@@ -247,6 +267,9 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
                         submeter_id=sub_eid,
                         power_w=sub_w,
                         timestamp=st.last_updated if st is not None else now,
+                        energy_kwh=_energy_kwh(
+                            self.hass.states.get(self.submeter_energy_ids.get(sub_eid, ""))
+                        ),
                     )
                 )
 
@@ -263,6 +286,7 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
                 )
 
         sample = LineSample(
+            day=dt_util.as_local(now).date(),
             timestamp=now,
             parent_power_w=parent_w,
             submeters=tuple(sub_readings),

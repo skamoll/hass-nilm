@@ -117,6 +117,21 @@
       },
       "appliance_last_cycle": {
         "name": "Last cycle"
+      },
+      "imbalance_power": {
+        "name": "Parent minus sub-meters"
+      },
+      "energy_parent_today": {
+        "name": "Parent energy today"
+      },
+      "energy_submeters_today": {
+        "name": "Sub-meters energy today"
+      },
+      "energy_imbalance_today": {
+        "name": "Energy imbalance today"
+      },
+      "energy_closure": {
+        "name": "Sub-meters energy closure"
       }
     },
     "binary_sensor": {
@@ -125,6 +140,9 @@
       },
       "appliance_running": {
         "name": "Running"
+      },
+      "silent_submeter": {
+        "name": "Silent sub-meter"
       }
     }
   },
