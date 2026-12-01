@@ -3,6 +3,7 @@
   "name": "NILM Appliance Disaggregator",
   "after_dependencies": [
     "frontend",
+    "http",
     "recorder"
   ],
   "codeowners": [
@@ -14,5 +15,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/skamoll/hass-nilm/issues",
   "requirements": [],
-  "version": "0.3.3"
+  "version": "0.3.4"
 }
