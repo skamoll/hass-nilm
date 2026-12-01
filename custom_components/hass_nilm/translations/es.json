@@ -11,7 +11,7 @@
           "skew_hold_s": "Ventana de asentamiento por desfase (skew)",
           "median_window": "Ventana del filtro de mediana (muestras)",
           "baseline_floor_w": "Base constante de reposo a restar",
-          "known_loads_json": "Cargas conmutadas conocidas (JSON: [{\"entity_id\": \"light.x\", \"power_w\": 40}])"
+          "known_loads_json": "Cargas conmutadas conocidas (JSON)"
         }
       }
     },
@@ -19,7 +19,7 @@
       "already_configured": "Esta línea de medida NILM ya está configurada."
     },
     "error": {
-      "invalid_known_loads": "Las cargas conocidas deben ser una lista JSON de {entity_id, power_w} con potencia positiva."
+      "invalid_known_loads": "Introduce una lista JSON de cargas con los campos entity_id y power_w. La potencia debe ser positiva."
     }
   },
   "options": {
@@ -42,7 +42,7 @@
           "skew_hold_s": "Ventana de asentamiento por desfase (skew)",
           "median_window": "Ventana del filtro de mediana (muestras)",
           "baseline_floor_w": "Base constante de reposo a restar",
-          "known_loads_json": "Cargas conmutadas conocidas (JSON: [{\"entity_id\": \"light.x\", \"power_w\": 40}])"
+          "known_loads_json": "Cargas conmutadas conocidas (JSON)"
         }
       },
       "add_appliance": {
@@ -149,7 +149,7 @@
       "name_required": "Introduce un nombre válido para el electrodoméstico.",
       "max_below_min": "La potencia máxima debe ser mayor o igual que la mínima.",
       "invalid_json": "Introduce una lista JSON válida de objetos.",
-      "invalid_known_loads": "Las cargas conocidas deben ser una lista JSON de {entity_id, power_w} con potencia positiva."
+      "invalid_known_loads": "Introduce una lista JSON de cargas con los campos entity_id y power_w. La potencia debe ser positiva."
     },
     "abort": {
       "appliance_changed": "El perfil se ha cambiado o eliminado. Vuelve a abrir el catálogo e inténtalo de nuevo."
