@@ -10,12 +10,16 @@
           "submeter_entities": "Known child sub-meter power sensors",
           "skew_hold_s": "Sub-meter skew settling hold",
           "median_window": "Median filter window (samples)",
-          "baseline_floor_w": "Constant standby floor to subtract"
+          "baseline_floor_w": "Constant standby floor to subtract",
+          "known_loads_json": "Known switched loads (JSON: [{\"entity_id\": \"light.x\", \"power_w\": 40}])"
         }
       }
     },
     "abort": {
       "already_configured": "This NILM source line is already configured."
+    },
+    "error": {
+      "invalid_known_loads": "Known loads must be a JSON list of {entity_id, power_w} with positive power."
     }
   },
   "options": {
@@ -36,7 +40,8 @@
           "submeter_entities": "Known child sub-meter power sensors",
           "skew_hold_s": "Sub-meter skew settling hold",
           "median_window": "Median filter window (samples)",
-          "baseline_floor_w": "Constant standby floor to subtract"
+          "baseline_floor_w": "Constant standby floor to subtract",
+          "known_loads_json": "Known switched loads (JSON: [{\"entity_id\": \"light.x\", \"power_w\": 40}])"
         }
       },
       "add_appliance": {
@@ -74,7 +79,8 @@
     "error": {
       "name_required": "Enter a valid appliance name.",
       "max_below_min": "Maximum power must be greater than or equal to minimum power.",
-      "invalid_json": "Enter a valid JSON array of objects."
+      "invalid_json": "Enter a valid JSON array of objects.",
+      "invalid_known_loads": "Known loads must be a JSON list of {entity_id, power_w} with positive power."
     }
   },
   "selector": {

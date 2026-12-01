@@ -26,6 +26,8 @@ from .const import (
     CONF_HIGH_BLOCK_MIN_S,
     CONF_HIGH_BLOCK_THRESHOLD_W,
     CONF_IDLE_THRESHOLD_W,
+    CONF_KNOWN_LOADS,
+    CONF_KNOWN_LOADS_JSON,
     CONF_LINE_NAME,
     CONF_MAX_DURATION_S,
     CONF_MAX_ON_S,
@@ -56,6 +58,8 @@ from .const import (
     HEARTBEAT_INTERVAL_SECONDS,
 )
 from .engine import (
+    known_load_power,
+    parse_known_loads,
     ApplianceProfile,
     Archetype,
     LineFrame,
@@ -175,6 +179,13 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
         merged = {**entry.data, **entry.options}
         self.parent_entity_id: str = str(merged[CONF_PARENT_POWER_ENTITY])
         self.submeter_entity_ids: tuple[str, ...] = tuple(merged.get(CONF_SUBMETER_ENTITIES, ()))
+        try:
+            self.known_loads = parse_known_loads(
+                merged.get(CONF_KNOWN_LOADS) or merged.get(CONF_KNOWN_LOADS_JSON)
+            )
+        except ValueError as err:
+            _LOGGER.error("Ignoring invalid known loads for %s: %s", entry.title, err)
+            self.known_loads = ()
         line_cfg = build_line_config(entry)
         raw_apps = merged.get(CONF_APPLIANCES, [])
         profiles = [dict_to_appliance_profile(item) for item in raw_apps]
@@ -194,7 +205,11 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
         """Subscribe to instant state changes of parent and child power entities."""
         if self._unsub_state_listener is not None:
             return
-        tracked = [self.parent_entity_id, *self.submeter_entity_ids]
+        tracked = [
+            self.parent_entity_id,
+            *self.submeter_entity_ids,
+            *(load.entity_id for load in self.known_loads),
+        ]
         self._unsub_state_listener = async_track_state_change_event(
             self.hass,
             tracked,
@@ -232,6 +247,18 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
                         submeter_id=sub_eid,
                         power_w=sub_w,
                         timestamp=st.last_updated if st is not None else now,
+                    )
+                )
+
+        for load in self.known_loads:
+            st = self.hass.states.get(load.entity_id)
+            load_w = known_load_power(load, st.state if st is not None else None)
+            if load_w is not None:
+                sub_readings.append(
+                    SubmeterReading(
+                        submeter_id=f"known:{load.entity_id}",
+                        power_w=load_w,
+                        timestamp=st.last_changed if st is not None else now,
                     )
                 )
 

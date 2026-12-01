@@ -185,3 +185,58 @@ async def test_ha_end_to_end_disaggregation_services_and_unload(
         assert not hass.services.has_service(DOMAIN, "scan_recorder")
     finally:
         await hass.async_stop()
+
+
+@pytest.mark.asyncio
+async def test_ha_known_switched_load_is_subtracted(tmp_path: Path) -> None:
+    """A light controlled by HA, listed in known_loads_json, leaves the residual untouched."""
+    from custom_components.hass_nilm.const import CONF_KNOWN_LOADS_JSON
+
+    (tmp_path / "custom_components").symlink_to(
+        Path(__file__).resolve().parent.parent / "custom_components"
+    )
+    hass = HomeAssistant(str(tmp_path))
+    hass.config.skip_pip = True
+    loader.async_setup(hass)
+    await bootstrap.async_from_config_dict({}, hass)
+    await hass.async_start()
+    try:
+        hass.states.async_set("sensor.p07_power", "150", {"unit_of_measurement": "W"})
+        hass.states.async_set("switch.garage_light", "off")
+        entry = ConfigEntry(
+            version=1,
+            minor_version=1,
+            domain=DOMAIN,
+            title="P07",
+            data={
+                CONF_LINE_NAME: "P07",
+                CONF_PARENT_POWER_ENTITY: "sensor.p07_power",
+                CONF_SKEW_HOLD_S: 0.0,
+                CONF_MEDIAN_WINDOW: 1,
+                CONF_KNOWN_LOADS_JSON: '[{"entity_id": "switch.garage_light", "power_w": 110}]',
+            },
+            options={},
+            source="user",
+            unique_id="sensor.p07_power_p07",
+            discovery_keys={},
+            subentries_data=None,
+        )
+        await hass.config_entries.async_add(entry)
+        await hass.async_block_till_done()
+        coord = hass.data[DOMAIN][entry.entry_id]
+        assert coord.data.filtered_residual_w == 150.0
+
+        hass.states.async_set("switch.garage_light", "on")
+        hass.states.async_set("sensor.p07_power", "262", {"unit_of_measurement": "W"})
+        await hass.async_block_till_done()
+        assert coord.data.submeters_power_w == 110.0
+        assert coord.data.filtered_residual_w == 152.0
+
+        hass.states.async_set("switch.garage_light", "unavailable")
+        await hass.async_block_till_done()
+        assert coord.data.submeters_power_w == 0.0
+
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+    finally:
+        await hass.async_stop()

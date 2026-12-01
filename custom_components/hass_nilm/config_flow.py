@@ -12,6 +12,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 from homeassistant.util import slugify
 
+from .engine.known_loads import parse_known_loads
 from .const import (
     CONF_APPLIANCE_ID,
     CONF_APPLIANCE_NAME,
@@ -24,6 +25,7 @@ from .const import (
     CONF_HIGH_BLOCK_MIN_S,
     CONF_HIGH_BLOCK_THRESHOLD_W,
     CONF_IDLE_THRESHOLD_W,
+    CONF_KNOWN_LOADS_JSON,
     CONF_LINE_NAME,
     CONF_MAX_DURATION_S,
     CONF_MAX_ON_S,
@@ -106,6 +108,10 @@ def _line_schema(defaults: dict[str, Any]) -> vol.Schema:
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),
+            vol.Optional(
+                CONF_KNOWN_LOADS_JSON,
+                default=str(defaults.get(CONF_KNOWN_LOADS_JSON, "")),
+            ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
         }
     )
 
@@ -371,6 +377,14 @@ class HassNilmOptionsFlow(OptionsFlow):
             user_input[CONF_SUBMETER_ENTITIES] = [
                 s for s in user_input.get(CONF_SUBMETER_ENTITIES, []) if s != parent
             ]
+            try:
+                parse_known_loads(user_input.get(CONF_KNOWN_LOADS_JSON))
+            except ValueError:
+                return self.async_show_form(
+                    step_id="line_settings",
+                    data_schema=_line_schema({**merged, **user_input}),
+                    errors={CONF_KNOWN_LOADS_JSON: "invalid_known_loads"},
+                )
             new_opts = {
                 **self.config_entry.options,
                 **user_input,

@@ -10,6 +10,7 @@ from .detectors import (
 )
 from .engine import NilmLineEngine
 from .filters import MedianFilter
+from .known_loads import KnownLoad, known_load_power, parse_known_loads
 from .models import (
     UNKNOWN_PROGRAM,
     ApplianceProfile,
@@ -27,6 +28,8 @@ from .residual import ResidualResult, ResidualTracker
 from .scanner import CycleCluster, ScanReport, StepCluster, scan_power_series
 
 __all__ = [
+    "known_load_power",
+    "parse_known_loads",
     "UNKNOWN_PROGRAM",
     "ApplianceProfile",
     "ApplianceStatus",
@@ -35,6 +38,7 @@ __all__ = [
     "CompletedCycle",
     "CycleCluster",
     "CyclingDetector",
+    "KnownLoad",
     "LineFrame",
     "LineSample",
     "MedianFilter",

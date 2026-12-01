@@ -12,6 +12,7 @@ A deterministic, zero-dependency Home Assistant custom integration (`hass_nilm`)
 
 - **Pure Deterministic Engine (`custom_components/hass_nilm/engine/`):** Zero `homeassistant.*` imports, bounded `collections.deque` ring buffers, median edge-preserving filtering, and trapezoidal Riemann energy integration.
 - **Hierarchical Residual Tree (`SourceLine`) with Skew Guard:** Subtracts known child sub-meters (`max(0, P_parent - ∑ P_children)`) while applying a configurable settling window (`skew_hold_s`) whenever a child load toggles, preventing phantom residual spikes caused by different sensor polling intervals.
+- **Known switched loads (`known_loads_json`):** Lights or relays that Home Assistant already controls do not need to be guessed. List them in *Configure → Edit line* as `[{"entity_id": "switch.garage_light", "power_w": 110}]` (power measured once, while on). Each one becomes a virtual sub-meter that reports `power_w` while the entity is `on` and 0 W while it is `off`, and is subtracted from the residual like any other child meter. Unavailable states are ignored rather than read as 0 W.
 - **Three Composable Appliance Archetypes:**
   1. **`step` (*NILM Blueprint* style):** Pairs rising and falling `ΔW` edges within `[min_power_w, max_power_w]` with `min_on_s` / `max_on_s` guards (resistive heaters, ovens, kettles, pumps).
   2. **`cycling` (Thermostatic / pulsed):** Groups repeated heating bursts separated by thermal off-gaps into a single active session while attributing power only during real active draws (ovens, hobs, fridges, irons).
