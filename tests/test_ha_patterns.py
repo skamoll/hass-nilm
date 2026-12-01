@@ -15,6 +15,7 @@ from homeassistant.components.repairs import repairs_flow_manager
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
@@ -27,6 +28,7 @@ from custom_components.hass_nilm.const import (
     CONF_MAX_POWER_W,
     CONF_MIN_POWER_W,
     CONF_PARENT_POWER_ENTITY,
+    CONF_PROGRAMS,
     DOMAIN,
 )
 from custom_components.hass_nilm.discovery_manager import issue_id_for
@@ -86,6 +88,7 @@ async def test_new_pattern_is_asked_named_and_becomes_a_detector(tmp_path: Path)
                         CONF_ARCHETYPE: "step",
                         CONF_MIN_POWER_W: 1700.0,
                         CONF_MAX_POWER_W: 2300.0,
+                        CONF_PROGRAMS: [{"name": "Boil", "expected_energy_kwh": 0.1}],
                     }
                 ]
             },
@@ -191,5 +194,51 @@ async def test_new_pattern_is_asked_named_and_becomes_a_detector(tmp_path: Path)
         mgr = hass.data[DOMAIN][entry.entry_id].patterns
         assert mgr.data["patterns"]["p1500w_d5m"]["status"] == "known"
         assert reg.async_get_issue(DOMAIN, fryer_issue) is None
+
+        # Inspect a discovered fingerprint and edit a legacy profile in place.
+        options = hass.config_entries.options
+        result = await options.async_init(entry.entry_id)
+        flow_id = result["flow_id"]
+        result = await options.async_configure(flow_id, {"next_step_id": "appliances"})
+        assert result["step_id"] == "appliances"
+        result = await options.async_configure(flow_id, {"appliance_id": "congelador"})
+        assert result["step_id"] == "appliance_observed"
+        details = result["description_placeholders"]
+        assert details["parent"] == "sensor.p03_power"
+        assert details["children"] == "—"
+        assert "◆" in details["power"]
+        assert "15.5" in details["duration"]
+        await options.async_configure(flow_id, {"next_step_id": "appliances"})
+        await options.async_configure(flow_id, {"appliance_id": "hervidor"})
+        result = await options.async_configure(flow_id, {"next_step_id": "edit_appliance"})
+        assert result["step_id"] == "edit_appliance"
+        entities = er.async_get(hass)
+        unique_id = f"{entry.entry_id}_hervidor_energy"
+        energy_entity = entities.async_get_entity_id("sensor", DOMAIN, unique_id)
+        assert energy_entity is not None
+        result = await options.async_configure(
+            flow_id, {"name": "Kettle", "min_power_w": 1700, "max_power_w": 2300}
+        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        app = next(a for a in entry.options[CONF_APPLIANCES] if a[CONF_APPLIANCE_ID] == "hervidor")
+        assert app[CONF_APPLIANCE_NAME] == "Kettle"
+        assert app[CONF_PROGRAMS] == [{"name": "Boil", "expected_energy_kwh": 0.1}]
+        assert entities.async_get_entity_id("sensor", DOMAIN, unique_id) == energy_entity
+
+        # Deleting through the catalog requires explicit confirmation.
+        result = await options.async_init(entry.entry_id)
+        flow_id = result["flow_id"]
+        await options.async_configure(flow_id, {"next_step_id": "appliances"})
+        await options.async_configure(flow_id, {"appliance_id": "hervidor"})
+        result = await options.async_configure(flow_id, {"next_step_id": "delete_appliance"})
+        assert result["step_id"] == "delete_appliance"
+        result = await options.async_configure(flow_id, {"confirm": False})
+        assert result["type"] is FlowResultType.FORM
+        assert app in entry.options[CONF_APPLIANCES]
+        result = await options.async_configure(flow_id, {"confirm": True})
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        assert "hervidor" not in hass.data[DOMAIN][entry.entry_id].engine.profiles
     finally:
         await hass.async_stop(force=True)

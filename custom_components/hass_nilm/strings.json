@@ -29,7 +29,8 @@
         "menu_options": {
           "line_settings": "Edit source line & sub-meters",
           "add_appliance": "Add or update appliance detector",
-          "remove_appliance": "Remove appliance detector"
+          "remove_appliance": "Remove appliance detector",
+          "appliances": "Appliances"
         }
       },
       "line_settings": {
@@ -66,7 +67,8 @@
           "phases_json": "Custom phases JSON (optional)",
           "programs_json": "Program fingerprints JSON (optional)",
           "max_duration_s": "Maximum run length for this appliance (0 = no limit; longer runs are not this appliance)",
-          "off_debounce_s": "Ignore dips shorter than (s) — thermostat cuts that don't end the run"
+          "off_debounce_s": "Ignore dips shorter than (s) — thermostat cuts that don't end the run",
+          "nominal_power_w": "Nominal power (0 = automatic)"
         }
       },
       "remove_appliance": {
@@ -74,13 +76,83 @@
         "data": {
           "appliance_id": "Appliance"
         }
+      },
+      "appliances": {
+        "title": "Appliances",
+        "description": "Choose an appliance to view its fingerprint and manage its detector.",
+        "data": {
+          "appliance_id": "Appliance"
+        }
+      },
+      "appliances_empty": {
+        "title": "Appliances",
+        "description": "This source line has no appliance profiles. Unnamed patterns appear in Home Assistant Repairs.",
+        "menu_options": {
+          "add_appliance": "Add or update appliance detector",
+          "init": "Back to line settings"
+        }
+      },
+      "appliance_details": {
+        "title": "Appliances",
+        "description": "**{name}** · {line}\n\n- Upstream power sensor: `{parent}`\n- Downstream sub-meters on this line: {children}\n- Detector fingerprint: {archetype} · {min}–{max} W\n\nNo observed pattern is linked to this profile.",
+        "menu_options": {
+          "edit_appliance": "Edit profile",
+          "delete_appliance": "Delete profile",
+          "appliances": "Back to appliances"
+        }
+      },
+      "appliance_observed": {
+        "title": "Appliances",
+        "description": "**{name}** · {line}\n\n- Upstream power sensor: `{parent}`\n- Downstream sub-meters on this line: {children}\n- Detector fingerprint: {archetype} · {min}–{max} W\n\n**Observed fingerprint (cycles: {events})**\n\nEach band runs from 0 to P90. ◆ marks the median. Numbers are P10 / P50 / P90.\n\nPower (W)\n\n```\n{power}\n```\n\nDuration (min)\n\n```\n{duration}\n```",
+        "menu_options": {
+          "edit_appliance": "Edit profile",
+          "delete_appliance": "Delete profile",
+          "appliances": "Back to appliances"
+        }
+      },
+      "edit_appliance": {
+        "title": "Edit profile",
+        "data": {
+          "name": "Appliance name",
+          "archetype": "Pattern archetype",
+          "min_power_w": "Minimum active power",
+          "max_power_w": "Maximum active power",
+          "edge_tolerance_w": "Edge matching tolerance",
+          "min_on_s": "Minimum active confirmation time",
+          "max_on_s": "Safety maximum session duration",
+          "idle_threshold_w": "Idle / pause power threshold",
+          "end_idle_hold_s": "Sustained idle to close cycle",
+          "max_pause_s": "Maximum thermal / internal pause",
+          "high_block_threshold_w": "Heating / high-power block threshold",
+          "high_block_min_s": "Minimum heating block duration",
+          "min_cycle_energy_kwh": "Minimum valid cycle energy",
+          "min_high_blocks": "Minimum heating blocks per cycle",
+          "priority": "Allocation priority (lower wins)",
+          "dedicated_meter": "Dedicated plug / single-load circuit",
+          "phases_json": "Custom phases JSON (optional)",
+          "programs_json": "Program fingerprints JSON (optional)",
+          "max_duration_s": "Maximum run length for this appliance (0 = no limit; longer runs are not this appliance)",
+          "off_debounce_s": "Ignore dips shorter than (s) — thermostat cuts that don't end the run",
+          "nominal_power_w": "Nominal power (0 = automatic)"
+        }
+      },
+      "delete_appliance": {
+        "title": "Delete profile",
+        "description": "Remove the detector for **{name}** from this line? This stops new detections for this profile.",
+        "data": {
+          "confirm": "Confirm deletion"
+        }
       }
     },
     "error": {
+      "invalid_fingerprint": "Check that the phases and program fingerprints have the required fields.",
       "name_required": "Enter a valid appliance name.",
       "max_below_min": "Maximum power must be greater than or equal to minimum power.",
       "invalid_json": "Enter a valid JSON array of objects.",
       "invalid_known_loads": "Known loads must be a JSON list of {entity_id, power_w} with positive power."
+    },
+    "abort": {
+      "appliance_changed": "The appliance profile changed or was removed. Reopen the catalog and try again."
     }
   },
   "selector": {

@@ -4,7 +4,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A deterministic, zero-dependency Home Assistant custom integration (`hass_nilm`) for **Non-Intrusive Load Monitoring (NILM)**, hierarchical sub-meter subtraction, and multi-phase appliance cycle/program classification — all running natively inside Home Assistant with `O(1)` real-time overhead and zero external add-ons or ML containers.
+A Home Assistant custom integration for **non-intrusive load monitoring (NILM)**. It estimates appliance power and energy from shared-circuit meters, subtracts known loads, and can classify multi-phase appliance cycles. The deterministic engine runs inside Home Assistant with no additional runtime dependencies.
 
 ---
 
@@ -25,13 +25,19 @@ A deterministic, zero-dependency Home Assistant custom integration (`hass_nilm`)
 
 ## Learning appliances (pattern discovery)
 
-You do not need to know how an appliance consumes. Once a day (03:40, and 5 minutes after the first start) each line learns from the last 30 days of its power history in the Recorder:
+Each line learns from up to 30 days of Recorder power history. Discovery runs daily at 03:40 and five minutes after setup when the discovery state is missing or outdated.
 
 1. **Discover** - steady-state edges are detected, ON/OFF edges are paired into runs, and runs are grouped by power and duration (density peaks on a log scale). Each group is a *pattern*: median power, run length, runs per day, periodicity and a hint (fridge compressor, No Frost defrost, kettle...).
 2. **Ask** - every new pattern that no existing detector explains appears in **Settings > System > Repairs** as *"New load pattern on <line>: which appliance is it?"*. Open it and either **name** it or **ignore** it.
 3. **Build** - naming a pattern creates its detector automatically, with power bands and timings taken from the observed spread. Patterns are matched across days, so each one is asked once.
 
 Run it on demand with the `hass_nilm.discover_patterns` action (returns the learned patterns). History is read in 3-day chunks without attributes, off the event loop.
+
+## Managing appliances
+
+Open **Settings → Devices & Services → NILM Appliance Disaggregator → Configure → Appliances** for the relevant source line. Select a profile to inspect its power band, upstream sensor and downstream sub-meters. Profiles linked to discovery results also show the observed P10, median and P90 for power and run duration.
+
+Use **Edit profile** to rename or tune an appliance while keeping its detector ID and Home Assistant entity identities. **Delete profile** asks for confirmation before removing the detector. Unnamed patterns can be named or ignored in **Settings → System → Repairs**.
 
 ## Entities Created per Appliance
 
@@ -45,6 +51,8 @@ Run it on demand with the `hass_nilm.discover_patterns` action (returns the lear
 
 Plus diagnostic line sensors (`residual_power` in `W`, `unexplained_power` in `W`) and bus event `hass_nilm_cycle_finished` whenever an appliance completes a valid cycle.
 
+See the [refrigerator compressor validation](docs/refrigerator-compressor-validation.md) for a field comparison against a dedicated meter and a procedure for tuning a shared-circuit detector.
+
 ---
 
 ## Installation
@@ -55,6 +63,10 @@ Plus diagnostic line sensors (`residual_power` in `W`, `unexplained_power` in `W
 4. Optional: Run action **`hass_nilm.scan_recorder`** in **Developer Tools → Actions** against any power sensor to discover step sizes and recurring multi-block cycles from your Recorder history.
 
 ---
+
+## Contributing
+
+Read the [architecture guide](docs/architecture.md) for the runtime and detector design, and the [contribution guide](CONTRIBUTING.md) for development, testing, and repository conventions.
 
 ## License
 

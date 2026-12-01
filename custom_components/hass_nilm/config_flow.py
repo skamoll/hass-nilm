@@ -35,10 +35,13 @@ from .const import (
     CONF_MIN_HIGH_BLOCKS,
     CONF_MIN_ON_S,
     CONF_MIN_POWER_W,
+    CONF_NOMINAL_POWER_W,
     CONF_OFF_DEBOUNCE_S,
     CONF_PARENT_POWER_ENTITY,
+    CONF_PHASES,
     CONF_PHASES_JSON,
     CONF_PRIORITY,
+    CONF_PROGRAMS,
     CONF_PROGRAMS_JSON,
     CONF_SKEW_HOLD_S,
     CONF_SUBMETER_ENTITIES,
@@ -47,8 +50,14 @@ from .const import (
     DEFAULT_SKEW_HOLD_S,
     DOMAIN,
 )
+from .coordinator import dict_to_appliance_profile
 from .engine import Archetype
 from .engine.known_loads import parse_known_loads
+
+_PROFILE_JSON_FIELDS = (
+    (CONF_PHASES, CONF_PHASES_JSON),
+    (CONF_PROGRAMS, CONF_PROGRAMS_JSON),
+)
 
 
 def _line_schema(defaults: dict[str, Any]) -> vol.Schema:
@@ -152,6 +161,13 @@ def _appliance_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
                     step=10,
                     unit_of_measurement="W",
                     mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Optional(
+                CONF_NOMINAL_POWER_W, default=float(d.get(CONF_NOMINAL_POWER_W) or 0)
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0, max=25000, unit_of_measurement="W", mode=selector.NumberSelectorMode.BOX
                 )
             ),
             vol.Optional(
@@ -322,6 +338,19 @@ def _validate_appliance_input(user_input: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
+def _percentile_band(stats: dict[str, Any], median_key: str, range_key: str) -> str:
+    """Render a zero-based P10–P90 band with a median marker."""
+    low, high = map(float, stats[range_key])
+    median = float(stats[median_key])
+    width = 24
+    scale = max(high, median, 1)
+    start, middle, end = (round(value / scale * width) for value in (low, median, high))
+    line = ["─"] * (width + 1)
+    line[start : end + 1] = ["━"] * (end - start + 1)
+    line[middle] = "◆"
+    return f"{''.join(line)}   {low:g} / {median:g} / {high:g}"
+
+
 class HassNilmConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for NILM Appliance Disaggregator."""
 
@@ -359,13 +388,184 @@ class HassNilmConfigFlow(ConfigFlow, domain=DOMAIN):
 class HassNilmOptionsFlow(OptionsFlow):
     """Manage SourceLine settings and appliance profiles."""
 
+    _selected_appliance: dict[str, Any] | None = None
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Display options menu."""
-        apps = list(self.config_entry.options.get(CONF_APPLIANCES, []))
-        menu_options = ["line_settings", "add_appliance"]
-        if apps:
-            menu_options.append("remove_appliance")
+        self._selected_appliance = None
+        menu_options = ["line_settings", "appliances", "add_appliance"]
         return self.async_show_menu(step_id="init", menu_options=menu_options)
+
+    async def async_step_appliances(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """List the appliance profiles on this line."""
+        self._selected_appliance = None
+        apps = {
+            str(app[CONF_APPLIANCE_ID]): app
+            for app in self.config_entry.options.get(CONF_APPLIANCES, [])
+        }
+        if not apps:
+            return await self.async_step_appliances_empty()
+        if user_input is not None:
+            app = apps.get(user_input[CONF_APPLIANCE_ID])
+            if app is None:
+                return self.async_abort(reason="appliance_changed")
+            self._selected_appliance = dict(app)
+            return await self.async_step_appliance_details()
+        return self.async_show_form(
+            step_id="appliances",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_APPLIANCE_ID): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                selector.SelectOptionDict(
+                                    value=appliance_id,
+                                    label=f"{app[CONF_APPLIANCE_NAME]} · "
+                                    f"{float(app[CONF_MIN_POWER_W]):g}–"
+                                    f"{float(app[CONF_MAX_POWER_W]):g} W",
+                                )
+                                for appliance_id, app in sorted(
+                                    apps.items(),
+                                    key=lambda item: (
+                                        str(item[1][CONF_APPLIANCE_NAME]).casefold(),
+                                        item[0],
+                                    ),
+                                )
+                            ]
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_appliances_empty(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id="appliances_empty", menu_options=["add_appliance", "init"]
+        )
+
+    async def async_step_appliance_details(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the selected profile, line topology and learned fingerprint."""
+        app = self._selected_appliance
+        if app is None:
+            return self.async_abort(reason="appliance_changed")
+        merged = {**self.config_entry.data, **self.config_entry.options}
+        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        patterns = (
+            coordinator.patterns.as_dict()["patterns"]
+            if (coordinator is not None and coordinator.patterns is not None)
+            else {}
+        )
+        stats = patterns.get(app.get("learned_from"), {}).get("stats")
+        if stats is None:
+            stats = max(
+                (
+                    pattern["stats"]
+                    for pattern in patterns.values()
+                    if pattern.get("appliance_id") == app[CONF_APPLIANCE_ID]
+                ),
+                key=lambda observed: observed.get("events", 0),
+                default=None,
+            )
+        graph: dict[str, str] = {}
+        if (
+            stats
+            and {"power_w", "power_range_w", "duration_min", "duration_range_min"} <= stats.keys()
+        ):
+            graph = {
+                "power": _percentile_band(stats, "power_w", "power_range_w"),
+                "duration": _percentile_band(stats, "duration_min", "duration_range_min"),
+                "events": str(stats.get("events", "—")),
+            }
+        return self.async_show_menu(
+            step_id="appliance_observed" if graph else "appliance_details",
+            menu_options=["edit_appliance", "delete_appliance", "appliances"],
+            description_placeholders={
+                "name": str(app[CONF_APPLIANCE_NAME]),
+                "line": str(merged.get(CONF_LINE_NAME, self.config_entry.title)),
+                "parent": str(merged[CONF_PARENT_POWER_ENTITY]),
+                "children": ", ".join(merged.get(CONF_SUBMETER_ENTITIES, [])) or "—",
+                "archetype": str(app.get(CONF_ARCHETYPE, Archetype.STEP.value)),
+                "min": str(app[CONF_MIN_POWER_W]),
+                "max": str(app[CONF_MAX_POWER_W]),
+                **graph,
+            },
+        )
+
+    async def async_step_appliance_observed(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return await self.async_step_appliance_details()
+
+    async def async_step_edit_appliance(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Edit an existing profile without replacing its identity."""
+        app = self._selected_appliance
+        if app is None or app not in self.config_entry.options.get(CONF_APPLIANCES, []):
+            return self.async_abort(reason="appliance_changed")
+        defaults = dict(app)
+        for field, json_field in _PROFILE_JSON_FIELDS:
+            if app.get(field):
+                defaults[json_field] = json.dumps(app[field], ensure_ascii=False, indent=2)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = _validate_appliance_input(user_input)
+            if not errors:
+                edited = {**app, **user_input, CONF_APPLIANCE_ID: app[CONF_APPLIANCE_ID]}
+                for field, json_field in _PROFILE_JSON_FIELDS:
+                    if json_field in user_input and user_input[json_field] != defaults.get(
+                        json_field, ""
+                    ):
+                        edited.pop(field, None)
+                try:
+                    dict_to_appliance_profile(edited)
+                except (KeyError, TypeError, ValueError):
+                    errors["base"] = "invalid_fingerprint"
+                else:
+                    return self._save_appliances(
+                        [
+                            edited if item == app else item
+                            for item in self.config_entry.options.get(CONF_APPLIANCES, [])
+                        ]
+                    )
+            defaults.update(user_input)
+        return self.async_show_form(
+            step_id="edit_appliance",
+            data_schema=_appliance_schema(defaults),
+            errors=errors,
+        )
+
+    async def async_step_delete_appliance(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Remove a selected detector after confirmation."""
+        app = self._selected_appliance
+        apps = self.config_entry.options.get(CONF_APPLIANCES, [])
+        if app is None or app not in apps:
+            return self.async_abort(reason="appliance_changed")
+        if user_input is not None and user_input.get("confirm"):
+            return self._save_appliances([item for item in apps if item != app])
+        return self.async_show_form(
+            step_id="delete_appliance",
+            description_placeholders={"name": str(app[CONF_APPLIANCE_NAME])},
+            data_schema=vol.Schema(
+                {
+                    vol.Required("confirm", default=False): selector.BooleanSelector(),
+                }
+            ),
+        )
+
+    def _save_appliances(self, apps: list[dict[str, Any]]) -> ConfigFlowResult:
+        return self.async_create_entry(
+            title="",
+            data={**self.config_entry.options, CONF_APPLIANCES: apps},
+        )
 
     async def async_step_line_settings(
         self, user_input: dict[str, Any] | None = None

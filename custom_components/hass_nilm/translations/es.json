@@ -29,7 +29,8 @@
         "menu_options": {
           "line_settings": "Editar línea y submedidores",
           "add_appliance": "Añadir o actualizar detector de electrodoméstico",
-          "remove_appliance": "Eliminar detector de electrodoméstico"
+          "remove_appliance": "Eliminar detector de electrodoméstico",
+          "appliances": "Electrodomésticos"
         }
       },
       "line_settings": {
@@ -66,7 +67,8 @@
           "phases_json": "JSON de fases personalizadas (opcional)",
           "programs_json": "JSON de huellas de programa (opcional)",
           "max_duration_s": "Duración máxima del aparato (0 = sin límite; si dura más, no es este aparato)",
-          "off_debounce_s": "Ignorar cortes más cortos que (s): cortes del termostato que no acaban el uso"
+          "off_debounce_s": "Ignorar cortes más cortos que (s): cortes del termostato que no acaban el uso",
+          "nominal_power_w": "Potencia nominal (0 = automática)"
         }
       },
       "remove_appliance": {
@@ -74,13 +76,83 @@
         "data": {
           "appliance_id": "Electrodoméstico"
         }
+      },
+      "appliances": {
+        "title": "Electrodomésticos",
+        "description": "Selecciona un electrodoméstico para consultar su huella y gestionar su detector.",
+        "data": {
+          "appliance_id": "Electrodoméstico"
+        }
+      },
+      "appliances_empty": {
+        "title": "Electrodomésticos",
+        "description": "Esta línea no tiene perfiles de electrodomésticos. Los patrones sin nombre aparecen en Reparaciones de Home Assistant.",
+        "menu_options": {
+          "add_appliance": "Añadir o actualizar detector de electrodoméstico",
+          "init": "Volver al menú de la línea"
+        }
+      },
+      "appliance_details": {
+        "title": "Electrodomésticos",
+        "description": "**{name}** · {line}\n\n- Sensor de potencia aguas arriba: `{parent}`\n- Submedidores aguas abajo de la línea: {children}\n- Huella del detector: {archetype} · {min}–{max} W\n\nEste perfil no tiene un patrón observado asociado.",
+        "menu_options": {
+          "edit_appliance": "Editar perfil",
+          "delete_appliance": "Eliminar perfil",
+          "appliances": "Volver a electrodomésticos"
+        }
+      },
+      "appliance_observed": {
+        "title": "Electrodomésticos",
+        "description": "**{name}** · {line}\n\n- Sensor de potencia aguas arriba: `{parent}`\n- Submedidores aguas abajo de la línea: {children}\n- Huella del detector: {archetype} · {min}–{max} W\n\n**Huella observada (ciclos: {events})**\n\nCada banda va de 0 a P90. ◆ marca la mediana. Los valores son P10 / P50 / P90.\n\nPotencia (W)\n\n```\n{power}\n```\n\nDuración (min)\n\n```\n{duration}\n```",
+        "menu_options": {
+          "edit_appliance": "Editar perfil",
+          "delete_appliance": "Eliminar perfil",
+          "appliances": "Volver a electrodomésticos"
+        }
+      },
+      "edit_appliance": {
+        "title": "Editar perfil",
+        "data": {
+          "name": "Nombre del electrodoméstico",
+          "archetype": "Arquetipo de patrón",
+          "min_power_w": "Potencia mínima activa",
+          "max_power_w": "Potencia máxima activa",
+          "edge_tolerance_w": "Tolerancia de emparejamiento de flancos",
+          "min_on_s": "Tiempo mínimo de confirmación encendido",
+          "max_on_s": "Duración máxima de seguridad",
+          "idle_threshold_w": "Umbral de reposo / pausa",
+          "end_idle_hold_s": "Reposo sostenido para cerrar ciclo",
+          "max_pause_s": "Pausa térmica o interna máxima",
+          "high_block_threshold_w": "Umbral de bloque de calentamiento",
+          "high_block_min_s": "Duración mínima de bloque de calentamiento",
+          "min_cycle_energy_kwh": "Energía mínima de ciclo válido",
+          "min_high_blocks": "Bloques de calentamiento mínimos por ciclo",
+          "priority": "Prioridad de reparto (menor gana)",
+          "dedicated_meter": "Enchufe o circuito dedicado a este aparato",
+          "phases_json": "JSON de fases personalizadas (opcional)",
+          "programs_json": "JSON de huellas de programa (opcional)",
+          "max_duration_s": "Duración máxima del aparato (0 = sin límite; si dura más, no es este aparato)",
+          "off_debounce_s": "Ignorar cortes más cortos que (s): cortes del termostato que no acaban el uso",
+          "nominal_power_w": "Potencia nominal (0 = automática)"
+        }
+      },
+      "delete_appliance": {
+        "title": "Eliminar perfil",
+        "description": "¿Eliminar el detector de **{name}** de esta línea? Este perfil dejará de detectar ciclos nuevos.",
+        "data": {
+          "confirm": "Confirmar eliminación"
+        }
       }
     },
     "error": {
+      "invalid_fingerprint": "Comprueba que las fases y las huellas de programa tienen los campos obligatorios.",
       "name_required": "Introduce un nombre válido para el electrodoméstico.",
       "max_below_min": "La potencia máxima debe ser mayor o igual que la mínima.",
       "invalid_json": "Introduce una lista JSON válida de objetos.",
       "invalid_known_loads": "Las cargas conocidas deben ser una lista JSON de {entity_id, power_w} con potencia positiva."
+    },
+    "abort": {
+      "appliance_changed": "El perfil se ha cambiado o eliminado. Vuelve a abrir el catálogo e inténtalo de nuevo."
     }
   },
   "selector": {

@@ -59,8 +59,9 @@ def test_residual_ignores_known_light() -> None:
 
     def step(seconds: float, parent_w: float, light_state: str) -> float:
         ts = T0 + timedelta(seconds=seconds)
-        subs = (SubmeterReading(f"known:{GARAJE.entity_id}",
-                                known_load_power(GARAJE, light_state), ts),)
+        subs = (
+            SubmeterReading(f"known:{GARAJE.entity_id}", known_load_power(GARAJE, light_state), ts),
+        )
         return tracker.update(LineSample(ts, parent_w, subs)).raw_residual_w
 
     assert step(0, 150.0, "off") == 150.0
