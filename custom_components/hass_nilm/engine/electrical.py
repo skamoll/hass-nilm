@@ -1,0 +1,346 @@
+"""Editable electrical feed topology and meter-placement advice."""
+
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from dataclasses import asdict, dataclass, fields
+from typing import Any
+
+from .self_check import MIN_CHECKED_CYCLES, MIN_CONFIRMATION_PCT
+
+SUPPLY_TYPES = frozenset({"grid", "solar_panels", "inverter", "battery"})
+PROTECTION_TYPES = frozenset({"main_switch", "surge_protector", "rcd", "breaker"})
+DISTRIBUTION_TYPES = frozenset({"subpanel"})
+METER_TYPES = frozenset({"meter_zigbee", "meter_wifi", "meter_generic", "smart_plug"})
+LOAD_TYPES = frozenset(
+    {
+        "ev_charger",
+        "hair_dryer",
+        "air_conditioner",
+        "washing_machine",
+        "dryer",
+        "dishwasher",
+        "water_heater",
+        "tv",
+        "combi_fridge",
+        "fridge",
+        "freezer",
+        "oven",
+        "induction_hob",
+        "microwave",
+        "air_fryer",
+        "lighting",
+        "network_rack",
+        "water_treatment",
+        "load",
+    }
+)
+NODE_TYPES = SUPPLY_TYPES | PROTECTION_TYPES | DISTRIBUTION_TYPES | METER_TYPES | LOAD_TYPES
+COLORS = frozenset({"", "blue", "green", "amber", "red", "purple", "slate"})
+TECHNOLOGIES = frozenset({"unknown", "zigbee", "wifi"})
+SCHEMA_VERSION = 1
+ENTITY_ID = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
+NODE_ID = re.compile(r"[A-Za-z0-9.:_/-]{1,250}")
+PLACEMENT_VALUES = frozenset({"unknown", "available", "unavailable"})
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileLink:
+    line_id: str
+    appliance_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class Node:
+    id: str
+    type: str
+    name: str
+    line_id: str = ""
+    profiles: tuple[ProfileLink, ...] = ()
+    state_entity: str = ""
+    icon: str = ""
+    color: str = ""
+    notes: str = ""
+    free: bool = False
+    x: int = 0
+    y: int = 0
+    collapsed: bool = False
+    clamp_access: str = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class Feed:
+    parent: str
+    child: str
+
+
+@dataclass(frozen=True, slots=True)
+class Meter:
+    entity_id: str
+    node_id: str
+    on_feed: bool = False
+    technology: str = "unknown"
+    kind: str = "meter_generic"
+    name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Diagram:
+    nodes: tuple[Node, ...] = ()
+    feeds: tuple[Feed, ...] = ()
+    meters: tuple[Meter, ...] = ()
+
+    def __post_init__(self) -> None:
+        nodes = {node.id: node for node in self.nodes}
+        if len(nodes) != len(self.nodes):
+            raise ValueError("duplicate_node")
+        for node in self.nodes:
+            if (
+                not node.name.strip()
+                or not NODE_ID.fullmatch(node.id)
+                or node.type not in NODE_TYPES
+            ):
+                raise ValueError("invalid_node")
+            if node.profiles and node.type not in LOAD_TYPES:
+                raise ValueError("profiles_need_load")
+            if len(set(node.profiles)) != len(node.profiles) or any(
+                not p.line_id.strip() or not p.appliance_id.strip() for p in node.profiles
+            ):
+                raise ValueError("invalid_profile")
+            if node.state_entity and not ENTITY_ID.fullmatch(node.state_entity):
+                raise ValueError("invalid_entity")
+            if node.icon and not re.fullmatch(r"mdi:[a-z0-9-]+", node.icon):
+                raise ValueError("invalid_icon")
+            if node.color not in COLORS or node.clamp_access not in PLACEMENT_VALUES:
+                raise ValueError("invalid_node")
+        parents: dict[str, str] = {}
+        for feed in self.feeds:
+            if feed.parent not in nodes or feed.child not in nodes or feed.child in parents:
+                raise ValueError("invalid_feed")
+            parents[feed.child] = feed.parent
+        checked: set[str] = set()
+        for node_id in nodes:
+            path: set[str] = set()
+            while node_id in parents and node_id not in checked:
+                if node_id in path:
+                    raise ValueError("feed_cycle")
+                path.add(node_id)
+                node_id = parents[node_id]
+            checked.update(path)
+        entities: set[str] = set()
+        for meter in self.meters:
+            if meter.node_id not in nodes or (meter.on_feed and meter.node_id not in parents):
+                raise ValueError("invalid_meter_point")
+            if not ENTITY_ID.fullmatch(meter.entity_id) or meter.entity_id in entities:
+                raise ValueError("invalid_meter_entity")
+            if meter.technology not in TECHNOLOGIES or meter.kind not in METER_TYPES:
+                raise ValueError("invalid_meter_type")
+            entities.add(meter.entity_id)
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the versioned representation shared by storage and JSON export."""
+        return {"version": SCHEMA_VERSION, **asdict(self)}
+
+    @classmethod
+    def from_dict(cls, raw: Any) -> Diagram:
+        """Validate untrusted JSON without coercing types."""
+        if not isinstance(raw, dict) or type(raw.get("version")) is not int:
+            raise ValueError("invalid_diagram")
+        if raw["version"] != SCHEMA_VERSION:
+            raise ValueError("unsupported_version")
+        if set(raw) != {"version", "nodes", "feeds", "meters"}:
+            raise ValueError("invalid_diagram")
+        if any(not isinstance(raw[key], list | tuple) for key in ("nodes", "feeds", "meters")):
+            raise ValueError("invalid_diagram")
+        return cls(
+            tuple(_read_record(Node, node) for node in raw["nodes"]),
+            tuple(_read_record(Feed, feed) for feed in raw["feeds"]),
+            tuple(_read_record(Meter, meter) for meter in raw["meters"]),
+        )
+
+
+def _read_record[T](record: type[T], raw: Any) -> T:
+    if not isinstance(raw, dict):
+        raise ValueError("invalid_diagram")
+    field_types = {field.name: field.type for field in fields(record)}
+    data = {}
+    for key, value in raw.items():
+        expected = field_types.get(key)
+        if key == "profiles" and expected and isinstance(value, list | tuple):
+            data[key] = tuple(_read_record(ProfileLink, link) for link in value)
+        elif (
+            (expected == "str" and isinstance(value, str))
+            or (expected == "bool" and type(value) is bool)
+            or (expected == "int" and type(value) is int and abs(value) <= 1_000_000)
+        ):
+            data[key] = value
+        else:
+            raise ValueError("invalid_diagram")
+    try:
+        return record(**data)
+    except TypeError as err:
+        raise ValueError("invalid_diagram") from err
+
+
+def infer_technology(integration: str = "", device_identifiers: Iterable[str] = ()) -> str:
+    """Use registry evidence for the transport of a power entity."""
+    identifiers = " ".join(device_identifiers).lower()
+    platform = integration.lower().replace("_", "-")
+    if platform in {"zha", "zigbee2mqtt", "mqtt-zigbee2mqtt"} or (
+        platform == "mqtt" and "zigbee2mqtt" in identifiers
+    ):
+        return "zigbee"
+    if platform in {"shelly", "tuya-wifi"} or (platform == "tuya" and "wifi" in identifiers):
+        return "wifi"
+    return "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileEvidence:
+    power_range: tuple[float, float]
+    confirmation: float | None = None
+    checked_cycles: int | None = None
+    observed_cycles: int | None = None
+
+
+class DiagramAnalysis:
+    """Index the topology once for selected and automatic recommendations."""
+
+    def __init__(
+        self, diagram: Diagram, evidence: Mapping[ProfileLink, ProfileEvidence] | None = None
+    ) -> None:
+        self.nodes = {node.id: node for node in diagram.nodes}
+        self.parents = {feed.child: feed.parent for feed in diagram.feeds}
+        self.children: dict[str, list[str]] = defaultdict(list)
+        for feed in diagram.feeds:
+            self.children[feed.parent].append(feed.child)
+        self.meters: dict[str, list[Meter]] = defaultdict(list)
+        for meter in diagram.meters:
+            self.meters[meter.node_id].append(meter)
+        self.evidence = evidence or {}
+
+    def _ancestry(self, node_id: str) -> Iterable[str]:
+        yield node_id
+        while node_id in self.parents:
+            node_id = self.parents[node_id]
+            yield node_id
+
+    def _other_loads(self, point: str, target: str) -> list[Node]:
+        pending = [point]
+        loads = []
+        while pending:
+            node_id = pending.pop()
+            node = self.nodes[node_id]
+            if node_id != target and (
+                node.type in LOAD_TYPES
+                or (
+                    node.type in {"breaker", "subpanel", "smart_plug"}
+                    and not self.children[node_id]
+                )
+            ):
+                loads.append(node)
+            pending.extend(reversed(self.children[node_id]))
+        return loads
+
+    def recommend(self, node_id: str) -> dict[str, Any]:
+        """Locate the best depicted feed and describe what existing meters see."""
+        target = self.nodes.get(node_id)
+        if target is None or target.type not in LOAD_TYPES:
+            raise ValueError("unknown_appliance")
+        ancestry = list(self._ancestry(node_id))
+        existing = []
+        for point in ancestry:
+            if not self.meters[point]:
+                continue
+            others = self._other_loads(point, node_id)
+            for meter in self.meters[point]:
+                existing.append(
+                    {
+                        **asdict(meter),
+                        "point_name": self.nodes[point].name,
+                        "other_loads": [node.name for node in others],
+                    }
+                )
+
+        point_id = next(
+            (
+                point
+                for point in ancestry
+                if point in self.parents
+                and self.nodes[point].clamp_access != "unavailable"
+                and not self.meters[point]
+            ),
+            None,
+        )
+        if point_id is None and target.clamp_access != "unavailable" and not self.meters[node_id]:
+            # A detached appliance can still have a lead, but its upstream path is unknown.
+            point_id = node_id if len(ancestry) == 1 else None
+        # A dedicated existing meter can verify the fingerprint without adding a clamp.
+        dedicated = next(
+            (
+                meter
+                for meter in existing
+                if meter["node_id"] == node_id and not meter["other_loads"]
+            ),
+            None,
+        )
+        placement = None
+        if dedicated is not None:
+            reason = "dedicated_meter"
+        elif point_id is None:
+            reason = "no_point"
+        else:
+            point_node = self.nodes[point_id]
+            others = self._other_loads(point_id, node_id)
+            parent_id = self.parents.get(point_id)
+            placement = {
+                "node_id": point_id,
+                "name": point_node.name,
+                "parent_name": self.nodes[parent_id].name if parent_id else None,
+                "access": point_node.clamp_access,
+                "other_loads": [node.name for node in others],
+            }
+            reason = "own_lead" if point_id == node_id and not others else "smallest_branch"
+        return {
+            "node_id": node_id,
+            "name": target.name,
+            "reason": reason,
+            "placement": placement,
+            "existing": existing,
+            "dedicated": dedicated,
+        }
+
+    def suggestions(self) -> list[dict[str, Any]]:
+        """Flag weak evidence and power bands that overlap at a common meter."""
+        suggestions = []
+        for node in self.nodes.values():
+            profiles = [self.evidence[link] for link in node.profiles if link in self.evidence]
+            if not profiles:
+                continue
+            reasons = []
+            if any(
+                p.confirmation is not None and p.confirmation < MIN_CONFIRMATION_PCT
+                for p in profiles
+            ):
+                reasons.append("low_confirmation")
+            if any(
+                (p.checked_cycles is not None and p.checked_cycles < MIN_CHECKED_CYCLES)
+                or (p.observed_cycles is not None and p.observed_cycles < MIN_CHECKED_CYCLES)
+                for p in profiles
+            ):
+                reasons.append("few_cycles")
+            point = next((p for p in self._ancestry(node.id) if self.meters[p]), None)
+            if point is not None and any(
+                left.power_range[0] <= right.power_range[1]
+                and right.power_range[0] <= left.power_range[1]
+                for other in self._other_loads(point, node.id)
+                for link in other.profiles
+                if (right := self.evidence.get(link)) is not None
+                for left in profiles
+            ):
+                reasons.append("overlap")
+            if reasons:
+                suggestions.append({**self.recommend(node.id), "triggers": reasons})
+        return suggestions
