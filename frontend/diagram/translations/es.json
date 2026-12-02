@@ -73,6 +73,11 @@
   "feed": "Alimentación de entrada",
   "connection": "Conexión",
   "invalidParent": "Esa conexión crearía un ciclo.",
+  "invalidConnection": "Esa conexión no está permitida o crearía un ciclo.",
+  "addUpstream": "Añadir alimentación de entrada",
+  "assignClampMeter": "Asignar medidor de pinza",
+  "editClampMeters": "Editar medidores de pinza",
+  "clampMeters": "Medidores de pinza en el tramo",
   "input": "Puerto de entrada",
   "output": "Puerto de salida",
   "meter": "Medidor",
@@ -80,7 +85,11 @@
   "addMeter": "Añadir medidor",
   "meterName": "Etiqueta del medidor",
   "entity": "Entidad de potencia de HA",
-  "technology": "Tecnología del medidor",
+  "technology": "Tecnología",
+  "mounting": "Montaje",
+  "mountingUnknown": "Genérico / Sin especificar",
+  "mountingClamp": "Pinza (en tramo)",
+  "mountingInline": "En serie",
   "unknown": "Desconocida",
   "meterKind": "Símbolo del medidor",
   "pin": "Fijar a",
@@ -145,7 +154,7 @@
   "gridCategory": "Red y generación",
   "protectionCategory": "Protección",
   "distributionCategory": "Distribución",
-  "metersCategory": "Medidores",
+  "metersCategory": "Medidores en serie",
   "appliancesCategory": "Electrodomésticos",
   "blue": "Azul",
   "green": "Verde",
@@ -208,12 +217,16 @@
       "Medición de potencia Wi-Fi"
     ],
     "meter_generic": [
-      "Medidor de potencia",
+      "Medidor genérico",
       "Medidor de cualquier tecnología"
     ],
+    "inline_meter": [
+      "Medidor en serie",
+      "Sonoff POW, Tongou o genérico en serie"
+    ],
     "smart_plug": [
-      "Enchufe inteligente",
-      "Medición de potencia en el enchufe"
+      "Enchufe medidor",
+      "Medición en serie en el enchufe"
     ],
     "hair_dryer": [
       "Secador de pelo",

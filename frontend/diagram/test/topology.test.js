@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import {
-  CARD, dropParent, EMPTY, layout, moveBlock, removeNode, setParent, updateNode, withPositions,
+  canConnect, CARD, dropParent, EMPTY, feedKey, layout, moveBlock, moveMeter,
+  indexTopology, parseFeedKey, removeFeed, removeNode, setParent, updateNode, withPositions,
 } from "../src/topology.js";
 
 const block = (id, patch = {}) => ({ id, free: false, collapsed: false, ...patch });
@@ -100,4 +101,55 @@ test("surge_protector and inverter accept multiple inputs while ordinary nodes s
   );
   const blockedPv = setParent(singleBreaker, "pv", "inv");
   assert.equal(blockedPv.feeds.some(item => item.child === "pv"), false);
+});
+
+test("surge_protector accepts multiple inputs, rejects cycles, and lays out converging paths", () => {
+  const dag = {
+    ...EMPTY,
+    nodes: [
+      block("grid/1", { type: "grid" }),
+      block("icp:main", { type: "main_switch" }),
+      block("inv-1", { type: "inverter" }),
+      block("surge", { type: "surge_protector" }),
+      block("pow", { type: "inline_meter" }),
+      block("oven", { type: "oven" }),
+    ],
+    feeds: [
+      feed("grid/1", "icp:main"),
+      feed("icp:main", "surge"),
+      feed("inv-1", "surge"),
+      feed("surge", "pow"),
+      feed("pow", "oven"),
+    ],
+    meters: [
+      { entity_id: "sensor.clamp_1", node_id: "surge", on_feed: true, parent_id: "icp:main", mounting: "clamp" },
+    ],
+  };
+
+  assert.deepEqual(parseFeedKey(feedKey("grid/1", "icp:main")), ["grid/1", "icp:main"]);
+  const { parentSets, nodes } = indexTopology(dag);
+  assert.equal(canConnect(parentSets, nodes, "surge", "grid/1"), true);
+  assert.equal(canConnect(parentSets, nodes, "surge", "oven"), false);
+  assert.equal(canConnect(parentSets, nodes, "pow", "grid/1"), false);
+
+  const added = setParent(dag, "surge", "grid/1");
+  assert.equal(added.feeds.length, 6);
+
+  const positions = layout(dag);
+  assert.equal(positions.size, 6);
+  assert.ok(positions.get("surge").y > positions.get("icp:main").y);
+  assert.ok(positions.get("surge").y > positions.get("inv-1").y);
+  assert.ok(positions.get("oven").y > positions.get("pow").y);
+
+  const collapsedOneParent = updateNode(dag, "icp:main", { collapsed: true });
+  assert.equal(layout(collapsedOneParent).has("surge"), true);
+
+  const disconnected = removeFeed(dag, "icp:main", "surge");
+  assert.equal(disconnected.feeds.length, 4);
+  assert.equal(disconnected.meters[0].on_feed, false);
+  assert.equal(disconnected.meters[0].parent_id, "");
+
+  const moved = moveMeter(dag, "sensor.clamp_1", "surge", true, "inv-1");
+  assert.equal(moved.meters[0].parent_id, "inv-1");
+  assert.equal(moved.meters[0].mounting, "clamp");
 });

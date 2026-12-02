@@ -344,3 +344,111 @@ def test_surge_protector_and_inverter_allow_multiple_inputs():
             nodes=(Node("inv", "inverter", "Inv"), Node("pv", "solar_panels", "Placas")),
             feeds=(Feed("inv", "pv"),),
         )
+
+
+def test_surge_protector_allows_multiple_inputs_and_detects_cycles():
+    nodes = (
+        Node("grid", "grid", "Red"),
+        Node("icp", "main_switch", "ICP"),
+        Node("inv", "inverter", "Inversor"),
+        Node("surge", "surge_protector", "Sobretensiones"),
+        Node("p01", "breaker", "P01"),
+        Node("pow", "inline_meter", "Sonoff POW"),
+        Node("oven", "oven", "Horno"),
+    )
+    feeds = (
+        Feed("grid", "icp"),
+        Feed("icp", "surge"),
+        Feed("inv", "surge"),
+        Feed("surge", "p01"),
+        Feed("p01", "pow"),
+        Feed("pow", "oven"),
+    )
+    meters = (
+        Meter(
+            "sensor.icp_surge",
+            "surge",
+            True,
+            "wifi",
+            "meter_generic",
+            "Pinza ICP",
+            "icp",
+            "clamp",
+        ),
+        Meter("sensor.pow", "pow", False, "wifi", "inline_meter", "Sonoff POW", "", "inline"),
+    )
+    diagram = Diagram(nodes, feeds, meters)
+    assert Diagram.from_dict(json.loads(json.dumps(diagram.as_dict()))) == diagram
+
+    with pytest.raises(ValueError, match="feed_cycle"):
+        replace(diagram, feeds=(*feeds, Feed("oven", "surge")))
+    with pytest.raises(ValueError, match="feed_cycle"):
+        replace(diagram, feeds=(*feeds, Feed("surge", "surge")))
+    with pytest.raises(ValueError, match="invalid_feed"):
+        replace(diagram, feeds=(*feeds, Feed("inv", "p01")))
+    legacy = replace(diagram, meters=(Meter("sensor.legacy", "surge", True),))
+    assert Diagram.from_dict(legacy.as_dict()) == legacy
+    with pytest.raises(ValueError, match="invalid_meter_point"):
+        replace(diagram, meters=(Meter("sensor.invalid", "surge", True, parent_id="grid"),))
+    with pytest.raises(ValueError, match="invalid_meter_type"):
+        replace(
+            diagram,
+            meters=(
+                Meter(
+                    "sensor.bad_mount",
+                    "surge",
+                    True,
+                    "wifi",
+                    "meter_generic",
+                    "",
+                    "icp",
+                    "inline",
+                ),
+            ),
+        )
+
+
+def test_converging_paths_deduplicate_reachable_meters_and_loads():
+    nodes = (
+        Node("grid", "grid", "Red"),
+        Node("main", "main_switch", "ICP"),
+        Node("backup", "inverter", "Inversor"),
+        Node("surge", "surge_protector", "Sobretensiones"),
+        Node("p01", "breaker", "P01"),
+        Node("oven", "oven", "Horno", profiles=(ProfileLink("p01", "oven"),)),
+        Node("hob", "induction_hob", "Inducción", profiles=(ProfileLink("p01", "hob"),)),
+    )
+    feeds = (
+        Feed("grid", "main"),
+        Feed("grid", "backup"),
+        Feed("main", "surge"),
+        Feed("backup", "surge"),
+        Feed("surge", "p01"),
+        Feed("p01", "oven"),
+        Feed("p01", "hob"),
+    )
+    meters = (Meter("sensor.grid_clamp", "grid", False, "zigbee", "meter_generic", "Pinza red"),)
+    diagram = Diagram(nodes, feeds, meters)
+    evidence = {
+        ProfileLink("p01", "oven"): ProfileEvidence((1000, 2000), observed_cycles=20),
+        ProfileLink("p01", "hob"): ProfileEvidence((1500, 2500), observed_cycles=20),
+    }
+    advice = DiagramAnalysis(diagram, evidence).recommend("oven")
+    assert [m["entity_id"] for m in advice["existing"]] == ["sensor.grid_clamp"]
+    assert advice["existing"][0]["other_loads"] == ["Inducción"]
+    assert advice["placement"]["node_id"] == "oven"
+    suggestions = DiagramAnalysis(diagram, evidence).suggestions()
+    assert {item["node_id"]: item["triggers"] for item in suggestions} == {
+        "oven": ["overlap"],
+        "hob": ["overlap"],
+    }
+
+
+def test_technology_does_not_infer_ambiguous_mounting():
+    zigbee_unknown = MeterSource("Medidor Zigbee", "zigbee")
+    wifi_unknown = MeterSource("Medidor WiFi", "wifi")
+    plug = MeterSource("Enchufe lavadora", "zigbee", smart_plug=True)
+    assert zigbee_unknown.resolved_mounting == "unknown"
+    assert wifi_unknown.resolved_mounting == "unknown"
+    assert plug.resolved_mounting == "inline"
+    assert plug.kind == "smart_plug"

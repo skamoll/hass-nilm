@@ -1,7 +1,7 @@
 import { Icon, interpolate, meterLabel, TYPES } from "./presentation.jsx";
 import { Field, MeterList, TextField } from "./Meters.jsx";
 import {
-  COLORS, indexTopology, LOADS, MULTI_INPUT_TYPES, removeFeed, removeNode, setParent,
+  COLORS, indexTopology, LOADS, MULTI_INPUT_TYPES, parseFeedKey, removeFeed, removeNode, setParent,
   SOURCE_ONLY_TYPES, updateNode, validParent,
 } from "./topology.js";
 
@@ -107,21 +107,26 @@ export function Advice({ advice, t }) {
 export function Inspector({
   diagram, selection, select, lines, sources, t, commit, positions, requestAdvice, advice, error,
 }) {
-  const node = diagram.nodes.find(item => item.id === selection?.id);
-  const edge = selection?.kind === "feed" && diagram.feeds.find(feed =>
-    JSON.stringify([feed.parent, feed.child]) === selection.id);
+  const edgePair = selection?.kind === "feed" ? parseFeedKey(selection.id) : null;
+  const edge = edgePair && diagram.feeds.find(feed =>
+    feed.parent === edgePair[0] && feed.child === edgePair[1]);
+  const node = diagram.nodes.find(item => item.id === (edge ? edge.child : selection?.id));
+  const edgeParent = edge && diagram.nodes.find(item => item.id === edge.parent);
+  const { parentSets } = indexTopology(diagram);
   const patch = updates => commit(updateNode(diagram, node.id, updates));
   const meters = props => <MeterList {...{ diagram, sources, t, commit, ...props }} />;
-  return <aside className={node || edge ? "inspector has-selection" : "inspector"} aria-label={t.properties}>
+  const availableTypes = Object.entries(TYPES)
+    .filter(([type, [, , palette = true]]) => palette || type === node?.type)
+    .map(([type]) => type);
+  return <aside className={node ? "inspector has-selection" : "inspector"} aria-label={t.properties}>
     <div className="aside-heading">
       <h2>{t.properties}</h2>
       {node && <button type="button" className="icon-button" aria-label={t.close}
         onClick={() => select(null)}>×</button>}
     </div>
-    {!node && !edge ? <p className="muted">{t.selectBlock}</p> : edge ? <>
-      <h3>{diagram.nodes.find(item => item.id === edge.parent)?.name} → {
-        diagram.nodes.find(item => item.id === edge.child)?.name}</h3>
-      {meters({ nodeId: edge.child, onFeed: true })}
+    {!node ? <p className="muted">{t.selectBlock}</p> : edge ? <>
+      <h3>{edgeParent?.name} → {node.name}</h3>
+      {meters({ nodeId: node.id, parentId: edge.parent, onFeed: true })}
       <button type="button" className="danger" onClick={() => {
         commit(removeFeed(diagram, edge.parent, edge.child));
         select(null);
@@ -135,14 +140,13 @@ export function Inspector({
           let next = updateNode(diagram, node.id, {
             type, profiles: LOADS.has(type) ? node.profiles : [],
           });
-          if (MULTI_INPUT_TYPES.has(node.type) && !MULTI_INPUT_TYPES.has(type)) {
-            const first = diagram.feeds.find(feed => feed.child === node.id)?.parent;
-            next = { ...next, feeds: next.feeds.filter(feed =>
-              feed.child !== node.id || feed.parent === first) };
-          }
+          const incoming = parentSets.get(node.id) ?? [];
+          const removed = SOURCE_ONLY_TYPES.has(type) ? incoming :
+            MULTI_INPUT_TYPES.has(type) ? [] : incoming.slice(1);
+          for (const parent of removed) next = removeFeed(next, parent, node.id);
           commit(next);
         }}>
-          {Object.keys(TYPES).map(type => <option key={type} value={type}>{t.types[type][0]}</option>)}
+          {availableTypes.map(type => <option key={type} value={type}>{t.types[type][0]}</option>)}
         </select>
       </Field>
       <ParentPicker {...{ diagram, node, t, commit }} />

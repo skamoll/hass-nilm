@@ -210,6 +210,7 @@ def _sources(
             "name": sources[entity].name,
             "technology": sources[entity].technology,
             "kind": sources[entity].kind,
+            "mounting": sources[entity].resolved_mounting,
         }
         for entity in sorted(power, key=lambda entity: (names[entity].casefold(), entity))
     ]

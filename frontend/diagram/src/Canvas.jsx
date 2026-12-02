@@ -72,14 +72,19 @@ function FeedEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
     sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 16,
   });
   const { meters, states, number, t, select } = data;
+  const label = meters.length ? t.editClampMeters : t.assignClampMeter;
   return <>
     <BaseEdge id={id} path={path} />
-    {!!meters.length && <EdgeLabelRenderer>
-      <button type="button" className="edge-meters nodrag nopan" aria-label={t.feed}
-        style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }} onClick={select}>
+    <EdgeLabelRenderer>
+      <button type="button"
+        className={`edge-clamp-trigger nodrag nopan ${meters.length ? "has-meters" : ""}`}
+        aria-label={label} title={label}
+        style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+        onClick={select}>
+        <span className="edge-clamp-dot" aria-hidden="true" />
         {meters.map(meter => <MeterBadge key={meter.entity_id} {...{ meter, states, number, t }} />)}
       </button>
-    </EdgeLabelRenderer>}
+    </EdgeLabelRenderer>
   </>;
 }
 
@@ -117,7 +122,8 @@ function Palette({ t, start, move, end, cancel, add }) {
   const query = search.trim().toLocaleLowerCase();
   const groups = new Map();
   const pointer = useRef(null);
-  for (const [type, [category]] of Object.entries(TYPES)) {
+  for (const [type, [category, , palette = true]] of Object.entries(TYPES)) {
+    if (!palette) continue;
     if (!t.types[type].some(text => text.toLocaleLowerCase().includes(query))) continue;
     if (!groups.has(category)) groups.set(category, []);
     groups.get(category).push(type);
@@ -176,8 +182,9 @@ export function Canvas({
     { maximumFractionDigits: 1 }), [hass.locale?.language]);
   const states = hass.states ?? {};
   const choose = (kind, id) => select({ kind, id });
-  const metersAt = (id, onFeed) => diagram.meters.filter(meter => meter.node_id === id &&
-    meter.on_feed === onFeed);
+  const metersAt = id => diagram.meters.filter(meter => meter.node_id === id && !meter.on_feed);
+  const metersOnFeed = (parent, child) => diagram.meters.filter(meter =>
+    meter.on_feed && meter.node_id === child && (meter.parent_id || parents.get(child)) === parent);
   const flowNodes = [...positions].map(([id, position]) => {
     const node = nodes.get(id);
     let display = position;
@@ -191,7 +198,7 @@ export function Canvas({
       width: CARD.width, height: CARD.height, measured: CARD, handles: handlesFor(node.type), ariaLabel: node.name,
       selected: selection?.kind === "node" && selection.id === id,
       data: {
-        node, meters: metersAt(id, false), states, number, t, children: children.get(id).length,
+        node, meters: metersAt(id), states, number, t, children: children.get(id).length,
         linked: node.profiles.flatMap(link => {
           const profile = lines.find(line => line.id === link.line_id)?.profiles.find(
             item => item.id === link.appliance_id);
@@ -214,7 +221,7 @@ export function Canvas({
         targetHandle: feed.target_handle || "top",
         selected: selection?.kind === "feed" && selection.id === JSON.stringify([parent, child]),
         ariaLabel: `${nodes.get(parent).name} → ${nodes.get(child).name}`,
-        data: { meters: parents.get(child) === parent ? metersAt(child, true) : [],
+        data: { meters: metersOnFeed(parent, child),
           states, number, t, select: () => choose("feed", JSON.stringify([parent, child])) },
       };
     });
