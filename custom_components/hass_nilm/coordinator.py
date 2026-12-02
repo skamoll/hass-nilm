@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfPower
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -185,6 +188,11 @@ def build_line_config(entry: ConfigEntry) -> SourceLineConfig:
     )
 
 
+def runtime_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """Open the runtime storage for one line."""
+    return Store(hass, 1, f"{DOMAIN}.runtime.{entry_id}", atomic_writes=True)
+
+
 class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
     """Coordinate live state-change listeners and heartbeat evaluations for one SourceLine."""
 
@@ -210,7 +218,16 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
         line_cfg = build_line_config(entry)
         raw_apps = merged.get(CONF_APPLIANCES, [])
         profiles = [dict_to_appliance_profile(item) for item in raw_apps]
-        self.engine = NilmLineEngine(line_cfg, profiles)
+        self.engine = NilmLineEngine(
+            line_cfg,
+            profiles,
+            source_inputs=(
+                self.parent_entity_id,
+                self.submeter_entity_ids,
+                tuple((load.entity_id, load.power_w) for load in self.known_loads),
+            ),
+        )
+        self._runtime_store = runtime_store(hass, entry.entry_id)
         self._unsub_state_listener: CALLBACK_TYPE | None = None
         self.line_device_id: str | None = None
         self.patterns: Any = None  # PatternDiscovery, set in async_setup_entry
@@ -221,6 +238,26 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
             name=f"{DOMAIN}_{entry.entry_id}",
             update_interval=timedelta(seconds=HEARTBEAT_INTERVAL_SECONDS),
         )
+
+    async def async_restore_runtime(self) -> None:
+        """Read the snapshot before evaluating the first live sample."""
+        try:
+            snapshot = await self._runtime_store.async_load()
+        except (HomeAssistantError, OSError, NotImplementedError) as err:
+            _LOGGER.warning("Unable to load detector state for %s: %s", self.entry.title, err)
+            return
+        restored = self.engine.restore_runtime_state(snapshot, now=time.time())
+        if restored:
+            _LOGGER.debug("%s: restored detector state for %s", self.entry.title, restored)
+
+    async def async_save_runtime(self) -> None:
+        """Save the current line state at unload or during orderly shutdown."""
+        try:
+            await self._runtime_store.async_save(
+                self.engine.snapshot_runtime_state(saved_at=time.time())
+            )
+        except (HomeAssistantError, OSError) as err:
+            _LOGGER.warning("Unable to save detector state for %s: %s", self.entry.title, err)
 
     def async_start_listeners(self) -> None:
         """Subscribe to instant state changes of parent and child power entities."""

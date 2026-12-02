@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import replace
+from dataclasses import asdict, replace
+from hashlib import sha256
+from typing import Any
 
 from .detectors import (
     BaseApplianceDetector,
@@ -23,6 +26,14 @@ from .models import (
     SubmeterReading,
 )
 from .residual import ResidualTracker
+
+RUNTIME_SNAPSHOT_VERSION = 1
+RUNTIME_SNAPSHOT_MAX_AGE_S = 15 * 60
+
+
+def _fingerprint(value: Any) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    return sha256(encoded).hexdigest()
 
 
 def _clamp_powers_by_priority(
@@ -62,8 +73,11 @@ class NilmLineEngine:
         self,
         config: SourceLineConfig,
         profiles: Iterable[ApplianceProfile] = (),
+        *,
+        source_inputs: tuple[Any, ...] = (),
     ) -> None:
         self.config = config
+        self._line_fingerprint = _fingerprint((asdict(config), source_inputs))
         self._residual = ResidualTracker(config)
         self._silence: dict[str, SilentSubmeterDetector] = {}
         self._balance = DailyEnergyBalance(max_gap_s=config.max_integration_gap_s)
@@ -122,6 +136,55 @@ class NilmLineEngine:
                 new.restore_total_energy(old.total_energy_kwh)
                 new.last_cycle = old.last_cycle
         return tuple(kept)
+
+    def snapshot_runtime_state(self, *, saved_at: float) -> dict[str, Any]:
+        """Capture a versioned, JSON-serializable snapshot of the line's detectors."""
+        return {
+            "version": RUNTIME_SNAPSHOT_VERSION,
+            "saved_at": saved_at,
+            "line_fingerprint": self._line_fingerprint,
+            "appliances": {
+                aid: {
+                    "profile_fingerprint": _fingerprint(asdict(det.profile)),
+                    "state": det.snapshot_runtime_state(),
+                }
+                for aid, det in self._detectors.items()
+            },
+        }
+
+    def restore_runtime_state(self, snapshot: Any, *, now: float) -> tuple[str, ...]:
+        """Restore compatible detectors, returning the appliance ids that resumed."""
+        if (
+            not isinstance(snapshot, dict)
+            or snapshot.get("version") != RUNTIME_SNAPSHOT_VERSION
+            or snapshot.get("line_fingerprint") != self._line_fingerprint
+        ):
+            return ()
+        saved_at = snapshot.get("saved_at")
+        if not isinstance(saved_at, int | float) or not (
+            0 <= now - saved_at <= RUNTIME_SNAPSHOT_MAX_AGE_S
+        ):
+            return ()
+        appliances = snapshot.get("appliances")
+        if not isinstance(appliances, dict):
+            return ()
+
+        restored: list[str] = []
+        for aid, det in self._detectors.items():
+            saved = appliances.get(aid)
+            if not isinstance(saved, dict) or saved.get("profile_fingerprint") != _fingerprint(
+                asdict(det.profile)
+            ):
+                continue
+            replacement = build_detector(det.profile, line_skew_hold_s=self.config.skew_hold_s)
+            try:
+                replacement.restore_runtime_state(saved["state"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            replacement.restore_total_energy(det.total_energy_kwh)
+            self._detectors[aid] = replacement
+            restored.append(aid)
+        return tuple(restored)
 
     def remove_profile(self, appliance_id: str) -> None:
         """Remove an appliance detector from the line."""

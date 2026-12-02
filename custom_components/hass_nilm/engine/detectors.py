@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
+from typing import Any
 
 from .models import (
     UNKNOWN_PROGRAM,
@@ -84,6 +85,9 @@ def match_program_fingerprint(
 class BaseApplianceDetector:
     """Common state and lifecycle hooks for an appliance detector."""
 
+    _runtime_values = ("total_energy_kwh", "current_cycle_energy_kwh", "_last_clamped_w")
+    _runtime_times = ("_last_int_ts",)
+
     def __init__(self, profile: ApplianceProfile, *, line_skew_hold_s: float = 0.0) -> None:
         self.profile = profile
         self._confirm_hold_s = (
@@ -98,9 +102,59 @@ class BaseApplianceDetector:
         self._defer_energy: bool = profile.max_duration_s > 0.0
 
     def restore_total_energy(self, energy_kwh: float) -> None:
-        """Seed cumulative energy from Home Assistant RestoreEntity."""
+        """Seed cumulative energy without adding it to a previously restored total."""
         if energy_kwh > self.total_energy_kwh:
             self.total_energy_kwh = float(energy_kwh)
+
+    def snapshot_runtime_state(self) -> dict[str, Any]:
+        """Encode detector state using the enclosing line snapshot's format version."""
+        state = {field: getattr(self, field) for field in self._runtime_values}
+        for field in self._runtime_times:
+            value = getattr(self, field)
+            state[field] = value.isoformat() if value is not None else None
+        state["recent"] = [[ts.isoformat(), watts] for ts, watts in self._recent]
+        cycle = self.last_cycle
+        state["last_cycle"] = (
+            {
+                **asdict(cycle),
+                "start_time": cycle.start_time.isoformat(),
+                "end_time": cycle.end_time.isoformat(),
+                "phases_seen": list(cycle.phases_seen),
+            }
+            if cycle is not None
+            else None
+        )
+        return state
+
+    def restore_runtime_state(self, state: dict[str, Any]) -> None:
+        """Decode detector state after the line has checked compatibility."""
+        values = {field: state[field] for field in self._runtime_values}
+        for field in self._runtime_times:
+            value = state[field]
+            values[field] = datetime.fromisoformat(value) if value is not None else None
+        recent = deque(
+            ((datetime.fromisoformat(ts), float(watts)) for ts, watts in state["recent"]),
+            maxlen=self._recent.maxlen,
+        )
+        cycle = state["last_cycle"]
+        last_cycle = (
+            CompletedCycle(
+                **{
+                    **cycle,
+                    "start_time": datetime.fromisoformat(cycle["start_time"]),
+                    "end_time": datetime.fromisoformat(cycle["end_time"]),
+                    "phases_seen": tuple(cycle["phases_seen"]),
+                }
+            )
+            if cycle is not None
+            else None
+        )
+        total_energy = float(values.pop("total_energy_kwh"))
+        for field, value in values.items():
+            setattr(self, field, value)
+        self._recent = recent
+        self.last_cycle = last_cycle
+        self.restore_total_energy(total_energy)
 
     def integrate_clamped_power(
         self,
@@ -151,6 +205,29 @@ class BaseApplianceDetector:
 
 class StepDetector(BaseApplianceDetector):
     """NILM Blueprint-style rising/falling edge detector for single-state loads."""
+
+    _runtime_values = (
+        *BaseApplianceDetector._runtime_values,
+        "_state",
+        "_latched_w",
+        "_base_w",
+        "_peak_w",
+        "_pending_prev_w",
+        "_pending_kwh",
+        "_rest_w",
+        "_stable_ref_w",
+        "_high_peak_w",
+    )
+    _runtime_times = (
+        *BaseApplianceDetector._runtime_times,
+        "_start_ts",
+        "_pending_prev_ts",
+        "_low_since",
+        "_stable_since",
+        "_left_rest_at",
+        "_high_first",
+        "_high_last",
+    )
 
     def __init__(self, profile: ApplianceProfile, *, line_skew_hold_s: float = 0.0) -> None:
         super().__init__(profile, line_skew_hold_s=line_skew_hold_s)
@@ -413,6 +490,19 @@ class StepDetector(BaseApplianceDetector):
 class CyclingDetector(BaseApplianceDetector):
     """Thermostatic / pulsed load detector (ovens, induction hobs, fridges, irons)."""
 
+    _runtime_values = (
+        *BaseApplianceDetector._runtime_values,
+        "_session_active",
+        "_pulse_count",
+        "_session_peak_w",
+    )
+    _runtime_times = (
+        *BaseApplianceDetector._runtime_times,
+        "_session_start_ts",
+        "_pause_since_ts",
+        "_last_pulse_end_ts",
+    )
+
     def __init__(self, profile: ApplianceProfile, *, line_skew_hold_s: float = 0.0) -> None:
         super().__init__(profile, line_skew_hold_s=line_skew_hold_s)
         self._pulse = StepDetector(
@@ -438,6 +528,13 @@ class CyclingDetector(BaseApplianceDetector):
         self._last_pulse_end_ts: datetime | None = None
         self._pulse_count: int = 0
         self._session_peak_w: float = 0.0
+
+    def snapshot_runtime_state(self) -> dict[str, Any]:
+        return {**super().snapshot_runtime_state(), "pulse": self._pulse.snapshot_runtime_state()}
+
+    def restore_runtime_state(self, state: dict[str, Any]) -> None:
+        super().restore_runtime_state(state)
+        self._pulse.restore_runtime_state(state["pulse"])
 
     def step(self, ts: datetime, residual_w: float, *, max_gap_s: float) -> DetectorStepOutput:
         p = self.profile
@@ -540,6 +637,27 @@ class CyclingDetector(BaseApplianceDetector):
 class MultiphaseDetector(BaseApplianceDetector):
     """Finite-state detector for multi-phase appliances (washing machine, dishwasher, dryer)."""
 
+    _runtime_values = (
+        *BaseApplianceDetector._runtime_values,
+        "_state",
+        "_pending_prev_w",
+        "_pending_kwh",
+        "_in_high_block",
+        "_high_blocks",
+        "_peak_w",
+        "_candidate_phase",
+        "_active_phase",
+    )
+    _runtime_times = (
+        *BaseApplianceDetector._runtime_times,
+        "_start_ts",
+        "_pending_prev_ts",
+        "_idle_since_ts",
+        "_last_active_ts",
+        "_high_since_ts",
+        "_candidate_phase_since",
+    )
+
     def __init__(self, profile: ApplianceProfile, *, line_skew_hold_s: float = 0.0) -> None:
         super().__init__(profile, line_skew_hold_s=line_skew_hold_s)
         self._state: str = "off"  # off | pending | active
@@ -557,6 +675,14 @@ class MultiphaseDetector(BaseApplianceDetector):
         self._candidate_phase_since: datetime | None = None
         self._active_phase: str = "running"
         self._phases_seen: list[str] = []
+
+    def snapshot_runtime_state(self) -> dict[str, Any]:
+        return {**super().snapshot_runtime_state(), "phases_seen": self._phases_seen.copy()}
+
+    def restore_runtime_state(self, state: dict[str, Any]) -> None:
+        phases_seen = list(state["phases_seen"])
+        super().restore_runtime_state(state)
+        self._phases_seen = phases_seen
 
     def _reset_cycle(self) -> None:
         self._state = "off"

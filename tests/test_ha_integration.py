@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from custom_components.hass_nilm.const import (
     CONF_APPLIANCE_NAME,
     CONF_APPLIANCES,
     CONF_ARCHETYPE,
+    CONF_EDGE_TOLERANCE_W,
     CONF_LINE_NAME,
     CONF_MAX_POWER_W,
     CONF_MEDIAN_WINDOW,
@@ -193,6 +195,99 @@ async def test_ha_end_to_end_disaggregation_services_and_unload(
         assert not hass.services.has_service(DOMAIN, "replay_line")
     finally:
         await hass.async_stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unload_first", [False, True], ids=["shutdown", "unload"])
+async def test_ha_running_cycle_survives_fresh_instance(tmp_path: Path, unload_first: bool) -> None:
+    """Keep the original start and cumulative energy across a disk-backed restart."""
+    (tmp_path / "custom_components").symlink_to(
+        Path(__file__).resolve().parent.parent / "custom_components"
+    )
+    sensor_id = "sensor.fridge_circuit"
+    watts = {"unit_of_measurement": "W"}
+
+    async def start_ha(initial_power: str) -> HomeAssistant:
+        hass = HomeAssistant(str(tmp_path))
+        hass.config.skip_pip = True
+        loader.async_setup(hass)
+        hass.states.async_set(sensor_id, initial_power, watts)
+        await bootstrap.async_from_config_dict({}, hass)
+        await hass.async_start()
+        await hass.async_block_till_done()
+        return hass
+
+    hass = await start_ha("120")
+    try:
+        entry = ConfigEntry(
+            version=1,
+            minor_version=1,
+            domain=DOMAIN,
+            title="Fridge circuit",
+            data={
+                CONF_PARENT_POWER_ENTITY: sensor_id,
+                CONF_SKEW_HOLD_S: 0.0,
+                CONF_MEDIAN_WINDOW: 1,
+            },
+            options={
+                CONF_APPLIANCES: [
+                    {
+                        CONF_APPLIANCE_ID: "fridge",
+                        CONF_APPLIANCE_NAME: "Fridge",
+                        CONF_ARCHETYPE: "step",
+                        CONF_MIN_POWER_W: 35.0,
+                        CONF_MAX_POWER_W: 80.0,
+                        CONF_EDGE_TOLERANCE_W: 20.0,
+                        CONF_MIN_ON_S: 0.0,
+                        CONF_MIN_CYCLE_ENERGY_KWH: 0.0,
+                    }
+                ]
+            },
+            source="user",
+            unique_id=sensor_id,
+            discovery_keys={},
+            subentries_data=None,
+        )
+        await hass.config_entries.async_add(entry)
+        await hass.async_block_till_done()
+        coord = hass.data[DOMAIN][entry.entry_id]
+        coord.engine.restore_appliance_energy("fridge", 2.0)
+        hass.states.async_set(sensor_id, "170", watts)
+        await hass.async_block_till_done()
+        assert coord.data.appliances["fridge"].is_running
+        started = coord.data.timestamp.isoformat()
+        if unload_first:
+            assert await hass.config_entries.async_unload(entry.entry_id)
+    finally:
+        await hass.async_stop()
+
+    snapshot = tmp_path / ".storage" / f"{DOMAIN}.runtime.{entry.entry_id}"
+    assert (
+        json.loads(snapshot.read_text())["data"]["appliances"]["fridge"]["state"]["_start_ts"]
+        == started
+    )
+
+    restarted = await start_ha("170")
+    try:
+        coord = restarted.data[DOMAIN][entry.entry_id]
+        assert coord.data.appliances["fridge"].is_running
+        assert coord.data.appliances["fridge"].total_energy_kwh == pytest.approx(2.0, abs=0.005)
+
+        finished = []
+
+        @callback
+        def on_cycle(event: Event) -> None:
+            finished.append(event.data)
+
+        restarted.bus.async_listen(EVENT_CYCLE_FINISHED, on_cycle)
+        restarted.states.async_set(sensor_id, "120", watts)
+        await restarted.async_block_till_done()
+        assert not coord.data.appliances["fridge"].is_running
+        assert coord.data.appliances["fridge"].total_energy_kwh == pytest.approx(2.0, abs=0.005)
+        assert len(finished) == 1
+        assert finished[0]["start_time"] == started
+    finally:
+        await restarted.async_stop()
 
 
 @pytest.mark.asyncio

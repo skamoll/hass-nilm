@@ -77,7 +77,7 @@ CASES = [
 ]
 
 
-def _replay(key: str, offset_s: float | None) -> list:
+def _samples(key: str, offset_s: float | None) -> list[LineSample]:
     """Feed recorder states plus the coordinator's 15 s heartbeat.
 
     ``offset_s=None`` models Home Assistant: every state event reschedules the refresh,
@@ -85,7 +85,6 @@ def _replay(key: str, offset_s: float | None) -> list:
     15 s grid shifted by that offset.
     """
     rows = [(float(t), float(v)) for t, v in FIXTURES[key]]
-    engine = NilmLineEngine(SourceLineConfig(line_id="l", name="l"), [PROFILES[key[:3]]])
     t_end = rows[-1][0] + 120.0
     events = [t for t, _ in rows]
     if offset_s is None:
@@ -101,12 +100,20 @@ def _replay(key: str, offset_s: float | None) -> list:
     else:
         ticks = [events[0] + offset_s + 15.0 * k for k in range(int((t_end - events[0]) / 15) + 1)]
         times = sorted(set(events) | set(ticks))
-    cycles = []
+    samples = []
     i = 0
     for t in times:
         while i + 1 < len(rows) and rows[i + 1][0] <= t:
             i += 1
-        frame = engine.process_sample(LineSample(datetime.fromtimestamp(t, UTC), rows[i][1]))
+        samples.append(LineSample(datetime.fromtimestamp(t, UTC), rows[i][1]))
+    return samples
+
+
+def _replay(key: str, offset_s: float | None) -> list:
+    engine = NilmLineEngine(SourceLineConfig(line_id="l", name="l"), [PROFILES[key[:3]]])
+    cycles = []
+    for sample in _samples(key, offset_s):
+        frame = engine.process_sample(sample)
         cycles.extend(frame.completed_cycles)
     return cycles
 
@@ -126,6 +133,33 @@ def test_cycle_start_does_not_depend_on_heartbeat() -> None:
     starts = {off: _replay("p06_12-02T0245", off)[0].start_time for off in (None, 0.0, 5.0, 10.0)}
     spread = max(starts.values()) - min(starts.values())
     assert spread <= timedelta(seconds=15)
+
+
+def test_running_compressor_survives_restart_mid_trace() -> None:
+    samples = _samples("p06_12-02T0245", None)
+    split = len(samples) // 2
+    config = SourceLineConfig(line_id="p06", name="P06")
+    engine = NilmLineEngine(config, [PROFILES["p06"]])
+    frames = [engine.process_sample(sample) for sample in samples[:split]]
+    assert frames[-1].appliances["fridge"].is_running
+    assert not any(frame.completed_cycles for frame in frames)
+
+    snapshot = json.loads(
+        json.dumps(engine.snapshot_runtime_state(saved_at=samples[split - 1].timestamp.timestamp()))
+    )
+    restarted = NilmLineEngine(config, [PROFILES["p06"]])
+    assert restarted.restore_runtime_state(snapshot, now=samples[split].timestamp.timestamp()) == (
+        "fridge",
+    )
+    completed = []
+    for sample in samples[split:]:
+        continuous_frame = engine.process_sample(sample)
+        restarted_frame = restarted.process_sample(sample)
+        assert restarted_frame.appliances == continuous_frame.appliances
+        assert restarted_frame.completed_cycles == continuous_frame.completed_cycles
+        completed.extend(restarted_frame.completed_cycles)
+    assert len(completed) == 1
+    assert 25.2 <= completed[0].duration_min <= 26.0
 
 
 def test_sustained_high_load_dip_is_not_a_start() -> None:

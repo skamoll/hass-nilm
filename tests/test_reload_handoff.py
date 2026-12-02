@@ -6,8 +6,11 @@ Seen live: the combi fridge compressor was running on P04 when the entry reloade
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+
+import pytest
 
 from custom_components.hass_nilm.engine import (
     ApplianceProfile,
@@ -16,6 +19,7 @@ from custom_components.hass_nilm.engine import (
     NilmLineEngine,
     SourceLineConfig,
 )
+from custom_components.hass_nilm.engine.engine import RUNTIME_SNAPSHOT_MAX_AGE_S
 
 T0 = datetime(2026, 12, 1, 20, 24, 0, tzinfo=UTC)
 CFG = SourceLineConfig(line_id="p06", name="P06", skew_hold_s=0.0, median_window=1)
@@ -88,3 +92,74 @@ def test_changed_line_config_keeps_detectors_resets_residual() -> None:
     new = NilmLineEngine(replace(CFG, name="P06 potencia piso"), [FRIDGE])
     assert new.adopt_runtime_state(old) == ("nevera_arriba",)
     assert new._residual is not old._residual
+
+
+@pytest.mark.parametrize("mismatch", ["stale", "future", "profile", "line", "inputs", "version"])
+def test_incompatible_runtime_snapshot_is_ignored(mismatch: str) -> None:
+    old = _running_engine()
+    now = T0.timestamp() + 600
+    snapshot = old.snapshot_runtime_state(saved_at=now)
+    if mismatch == "stale":
+        snapshot["saved_at"] -= RUNTIME_SNAPSHOT_MAX_AGE_S + 1
+    if mismatch == "future":
+        snapshot["saved_at"] += 1
+    if mismatch == "version":
+        snapshot["version"] += 1
+    profile = replace(FRIDGE, max_power_w=120.0) if mismatch == "profile" else FRIDGE
+    line = replace(CFG, baseline_floor_w=2.0) if mismatch == "line" else CFG
+    source_inputs = ("sensor.new_power",) if mismatch == "inputs" else ()
+    new = NilmLineEngine(line, [profile], source_inputs=source_inputs)
+    assert new.restore_runtime_state(snapshot, now=now) == ()
+    frame = _feed(new, 600, 1600, 170.0)
+    assert not frame.appliances["nevera_arriba"].is_running
+    assert frame.appliances["nevera_arriba"].total_energy_kwh == 0.0
+
+
+def test_runtime_snapshot_restores_each_profile_independently_and_merges_total() -> None:
+    old = _running_engine()
+    second = replace(FRIDGE, appliance_id="freezer")
+    old.add_or_update_profile(second)
+    now = T0.timestamp() + 600
+    snapshot = old.snapshot_runtime_state(saved_at=now)
+    new = NilmLineEngine(CFG, [FRIDGE, replace(second, max_power_w=120.0)])
+    new.restore_appliance_energy(FRIDGE.appliance_id, 1.0)
+    assert new.restore_runtime_state(snapshot, now=now) == (FRIDGE.appliance_id,)
+    new.restore_appliance_energy(FRIDGE.appliance_id, 0.5)
+    assert (
+        new.snapshot_runtime_state(saved_at=now)["appliances"][FRIDGE.appliance_id]["state"][
+            "total_energy_kwh"
+        ]
+        == 1.0
+    )
+
+
+@pytest.mark.parametrize("archetype", [Archetype.CYCLING, Archetype.MULTIPHASE])
+def test_runtime_snapshot_preserves_pending_active_and_paused_states(archetype: Archetype) -> None:
+    profile = replace(
+        FRIDGE,
+        archetype=archetype,
+        dedicated_meter=True,
+        min_on_s=20.0,
+        max_pause_s=50.0,
+        end_idle_hold_s=50.0,
+        high_block_min_s=15.0,
+        high_block_threshold_w=80.0,
+    )
+    uninterrupted = NilmLineEngine(CFG, [profile])
+    restarting = NilmLineEngine(CFG, [profile])
+    trace = [0.0, 90.0, 90.0, 90.0, 90.0, 0.0, 0.0] + [90.0] * 8 + [0.0] * 8
+    completed = []
+    for i, watts in enumerate(trace):
+        sample = LineSample(T0 + timedelta(seconds=10 * i), watts)
+        expected = uninterrupted.process_sample(sample)
+        actual = restarting.process_sample(sample)
+        assert actual.appliances == expected.appliances
+        assert actual.completed_cycles == expected.completed_cycles
+        completed.extend(actual.completed_cycles)
+        # Round-trip between each pair of samples to cover each detector state.
+        now = sample.timestamp.timestamp()
+        snapshot = json.loads(json.dumps(restarting.snapshot_runtime_state(saved_at=now)))
+        restarting = NilmLineEngine(CFG, [profile])
+        assert restarting.restore_runtime_state(snapshot, now=now) == (profile.appliance_id,)
+    assert len(completed) == 1
+    assert completed[0].high_blocks == 2

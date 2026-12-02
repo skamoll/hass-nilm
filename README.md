@@ -19,6 +19,7 @@ A Home Assistant custom integration for **non-intrusive load monitoring (NILM)**
   2. **`cycling` (Thermostatic / pulsed):** Groups repeated heating bursts separated by thermal off-gaps into a single active session while attributing power only during real active draws (ovens, hobs, fridges, irons).
   3. **`multiphase` (Finite-state cycle & program matcher):** Tracks ordered phases (e.g., `prewash` → `heating` → `wash_rinse` → `spin`) on shared circuits or dedicated smart plugs, closes cycles only after valid work + sustained idle, and matches labeled program fingerprints (returning `unknown_program` when ambiguous).
 - **Power Conservation Ceiling:** Active inferred appliance powers on a `SourceLine` are proportionally or priority-clamped so `∑ P_inferred ≤ P_residual` at every instant.
+- **Cycle recovery:** Home Assistant saves detector state for each line on orderly shutdown and config entry unload. On startup, a snapshot up to 15 minutes old can resume cycles when its format, line settings, and appliance profiles match. A config entry reload can also carry live state in memory. Cumulative energy uses the higher of the saved detector total and the restored energy sensor value.
 - **On-Demand Recorder Scanner:** Service `hass_nilm.scan_recorder` inspects historical Recorder states on a background executor thread (`async_add_executor_job`) and suggests step signatures and recurring cycle profiles.
 
 ---

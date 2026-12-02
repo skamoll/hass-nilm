@@ -9,8 +9,8 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.core import Event, HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -48,7 +48,7 @@ from .const import (
     LINE_MANUFACTURER,
     LINE_MODEL,
 )
-from .coordinator import NilmLineCoordinator, dict_to_appliance_profile
+from .coordinator import NilmLineCoordinator, dict_to_appliance_profile, runtime_store
 from .discovery_manager import PatternDiscovery
 from .engine import Archetype
 from .recorder_scanner import async_scan_entity_history
@@ -322,6 +322,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if handoff is not None and time.monotonic() - handoff[0] <= _HANDOFF_MAX_AGE_S:
         kept = coordinator.engine.adopt_runtime_state(handoff[1])
         _LOGGER.debug("%s: kept running state of %s across reload", entry.title, kept)
+    else:
+        await coordinator.async_restore_runtime()
     await coordinator.async_config_entry_first_refresh()
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
@@ -332,6 +334,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.async_start_listeners()
+
+    async def _async_save_on_stop(_event: Event) -> None:
+        coordinator.async_stop_listeners()
+        await coordinator.async_save_runtime()
+
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _async_save_on_stop))
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
 
@@ -342,6 +350,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if coord is not None:
         coord.async_stop_listeners()
         hass.data.setdefault(_HANDOFF_KEY, {})[entry.entry_id] = (time.monotonic(), coord.engine)
+        await coord.async_save_runtime()
         if coord.patterns is not None:
             await coord.patterns.async_shutdown()
 
@@ -362,5 +371,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Drop the engine kept for a reload when the entry is deleted instead."""
+    """Discard both forms of runtime state when the entry is deleted."""
     hass.data.get(_HANDOFF_KEY, {}).pop(entry.entry_id, None)
+    await runtime_store(hass, entry.entry_id).async_remove()
