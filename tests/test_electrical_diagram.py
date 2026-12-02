@@ -452,3 +452,101 @@ def test_technology_does_not_infer_ambiguous_mounting():
     assert wifi_unknown.resolved_mounting == "unknown"
     assert plug.resolved_mounting == "inline"
     assert plug.kind == "smart_plug"
+
+
+def test_v1_json_compatibility_and_full_round_trip():
+    legacy_v1 = {
+        "version": 1,
+        "nodes": [
+            {"id": "grid", "type": "grid", "name": "Red"},
+            {"id": "p01", "type": "breaker", "name": "P01", "line_id": "line_1"},
+            {"id": "m1", "type": "meter_wifi", "name": "Shelly", "free": True, "x": 10, "y": 20},
+            {
+                "id": "oven",
+                "type": "oven",
+                "name": "Horno",
+                "profiles": [{"line_id": "line_1", "appliance_id": "oven"}],
+                "state_entity": "binary_sensor.oven",
+            },
+        ],
+        "feeds": [
+            {"parent": "grid", "child": "p01"},
+            {"parent": "p01", "child": "oven"},
+        ],
+        "meters": [
+            {
+                "entity_id": "sensor.p01_clamp",
+                "node_id": "p01",
+                "on_feed": True,
+                "technology": "wifi",
+                "kind": "meter_wifi",
+                "name": "Pinza P01",
+            },
+            {
+                "entity_id": "sensor.m1",
+                "node_id": "m1",
+                "on_feed": False,
+                "technology": "wifi",
+                "kind": "meter_wifi",
+                "name": "Shelly",
+            },
+        ],
+    }
+    parsed_legacy = Diagram.from_dict(legacy_v1)
+    assert parsed_legacy.meters[0].parent_id == ""
+    assert parsed_legacy.meters[0].mounting == "unknown"
+    assert Diagram.from_dict(json.loads(json.dumps(parsed_legacy.as_dict()))) == parsed_legacy
+
+    modern_v1 = Diagram(
+        nodes=(
+            Node("grid", "grid", "Red"),
+            Node("icp", "main_switch", "ICP"),
+            Node("inv", "inverter", "Inversor"),
+            Node("surge", "surge_protector", "Sobretensiones"),
+            Node("pow", "inline_meter", "Sonoff POW", line_id="line_pow"),
+            Node("plug", "smart_plug", "Enchufe"),
+            Node(
+                "oven",
+                "oven",
+                "Horno",
+                profiles=(ProfileLink("line_pow", "oven"),),
+                state_entity="binary_sensor.oven",
+            ),
+        ),
+        feeds=(
+            Feed("grid", "icp"),
+            Feed("icp", "surge"),
+            Feed("inv", "surge"),
+            Feed("surge", "pow"),
+            Feed("pow", "plug"),
+            Feed("plug", "oven"),
+        ),
+        meters=(
+            Meter(
+                "sensor.icp_clamp",
+                "surge",
+                True,
+                "wifi",
+                "meter_generic",
+                "Pinza ICP",
+                "icp",
+                "clamp",
+            ),
+            Meter(
+                "sensor.inv_clamp",
+                "surge",
+                True,
+                "zigbee",
+                "meter_generic",
+                "Pinza Inversor",
+                "inv",
+                "clamp",
+            ),
+            Meter("sensor.pow", "pow", False, "wifi", "inline_meter", "Sonoff POW", "", "inline"),
+            Meter("sensor.plug", "plug", False, "zigbee", "smart_plug", "Enchufe", "", "inline"),
+        ),
+    )
+    exported = json.loads(json.dumps(modern_v1.as_dict()))
+    assert exported["version"] == 1
+    reimported = Diagram.from_dict(exported)
+    assert reimported == modern_v1
