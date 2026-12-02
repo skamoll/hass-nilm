@@ -1,13 +1,14 @@
 import { Icon, interpolate, meterLabel, TYPES } from "./presentation.jsx";
 import { Field, MeterList, TextField } from "./Meters.jsx";
 import {
-  COLORS, indexTopology, LOADS, removeFeed, removeNode, setParent, updateNode, validParent,
+  COLORS, indexTopology, LOADS, MULTI_INPUT_TYPES, removeFeed, removeNode, setParent, updateNode,
+  validParent,
 } from "./topology.js";
 
 export function ParentPicker({ diagram, node, t, commit }) {
   const { nodes, parentSets } = indexTopology(diagram);
   const upstream = parentSets.get(node.id) ?? [];
-  if (node.type === "surge_protector") {
+  if (MULTI_INPUT_TYPES.has(node.type)) {
     return <Field label={t.inputs}>
       <ul className="feed-parents">
         {upstream.map(parent => <li key={parent}>
@@ -131,7 +132,7 @@ export function Inspector({
           let next = updateNode(diagram, node.id, {
             type, profiles: LOADS.has(type) ? node.profiles : [],
           });
-          if (node.type === "surge_protector" && type !== "surge_protector") {
+          if (MULTI_INPUT_TYPES.has(node.type) && !MULTI_INPUT_TYPES.has(type)) {
             const first = diagram.feeds.find(feed => feed.child === node.id)?.parent;
             next = { ...next, feeds: next.feeds.filter(feed =>
               feed.child !== node.id || feed.parent === first) };

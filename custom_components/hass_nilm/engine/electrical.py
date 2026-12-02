@@ -12,6 +12,7 @@ from .self_check import MIN_CHECKED_CYCLES, MIN_CONFIRMATION_PCT
 
 SUPPLY_TYPES = frozenset({"grid", "solar_panels", "inverter", "battery"})
 PROTECTION_TYPES = frozenset({"main_switch", "surge_protector", "rcd", "breaker"})
+MULTI_INPUT_TYPES = frozenset({"surge_protector", "inverter"})
 DISTRIBUTION_TYPES = frozenset({"subpanel", "junction"})
 METER_TYPES = frozenset({"meter_zigbee", "meter_wifi", "meter_generic", "smart_plug"})
 LOAD_TYPES = frozenset(
@@ -131,7 +132,7 @@ class Diagram:
             parents[feed.child].append(feed.parent)
             children[feed.parent].append(feed.child)
         if any(
-            len(values) > 1 and nodes[node_id].type != "surge_protector"
+            len(values) > 1 and nodes[node_id].type not in MULTI_INPUT_TYPES
             for node_id, values in parents.items()
         ):
             raise ValueError("invalid_feed")

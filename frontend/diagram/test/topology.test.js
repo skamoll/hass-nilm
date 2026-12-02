@@ -72,3 +72,27 @@ test("Spanish contains the same editor copy and block types as English", async (
   assert.deepEqual(Object.keys(es), Object.keys(en));
   assert.deepEqual(Object.keys(es.types), Object.keys(en.types));
 });
+
+test("surge_protector and inverter accept multiple inputs while ordinary nodes stay single-parent", () => {
+  const diagram = {
+    ...EMPTY,
+    nodes: [
+      block("icp", { type: "main_switch" }),
+      block("pv", { type: "solar_panels" }),
+      block("rcd_fv", { type: "rcd" }),
+      block("surge", { type: "surge_protector" }),
+      block("inv", { type: "inverter" }),
+      block("breaker", { type: "breaker" }),
+    ],
+    feeds: [feed("icp", "surge"), feed("pv", "inv"), feed("icp", "breaker")],
+  };
+  const withSurge = setParent(diagram, "surge", "rcd_fv");
+  assert.equal(withSurge.feeds.filter(item => item.child === "surge").length, 2);
+  const withInv = setParent(withSurge, "inv", "rcd_fv");
+  assert.equal(withInv.feeds.filter(item => item.child === "inv").length, 2);
+  const singleBreaker = setParent(withInv, "breaker", "rcd_fv");
+  assert.deepEqual(
+    singleBreaker.feeds.filter(item => item.child === "breaker"),
+    [feed("rcd_fv", "breaker")],
+  );
+});

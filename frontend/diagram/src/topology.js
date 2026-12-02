@@ -9,6 +9,7 @@ export const LOADS = new Set([
   "water_treatment", "load",
 ]);
 export const METER_TYPES = new Set(["meter_zigbee", "meter_wifi", "meter_generic", "smart_plug"]);
+export const MULTI_INPUT_TYPES = new Set(["surge_protector", "inverter"]);
 export const COLORS = ["blue", "green", "amber", "red", "purple", "slate"];
 
 export function indexTopology(diagram) {
@@ -102,7 +103,7 @@ export function validParent(parentSets, child, parent) {
 export function canConnect(parentSets, nodes, child, parent) {
   const existing = parentSets.get(child) ?? [];
   return validParent(parentSets, child, parent) &&
-    (nodes.get(child)?.type === "surge_protector" || !existing.length || existing.includes(parent));
+    (MULTI_INPUT_TYPES.has(nodes.get(child)?.type) || !existing.length || existing.includes(parent));
 }
 
 export function setParent(diagram, child, parent) {
@@ -119,7 +120,7 @@ export function setParent(diagram, child, parent) {
   if (!validParent(parentSets, child, parent) || parentSets.get(child)?.includes(parent)) {
     return diagram;
   }
-  const multipleInputs = nodes.get(child)?.type === "surge_protector";
+  const multipleInputs = MULTI_INPUT_TYPES.has(nodes.get(child)?.type);
   return {
     ...diagram,
     feeds: [
@@ -167,7 +168,9 @@ export function removeNode(diagram, id) {
     meters: diagram.meters.filter(meter => meter.node_id !== id),
   };
   for (const child of children.get(id)) {
-    const destinations = nodes.get(child)?.type === "surge_protector" ? ancestors : ancestors.slice(0, 1);
+    const destinations = MULTI_INPUT_TYPES.has(nodes.get(child)?.type)
+      ? ancestors
+      : ancestors.slice(0, 1);
     for (const parent of destinations) next = setParent(next, child, parent);
   }
   return next;

@@ -308,3 +308,31 @@ def test_proposal_distinguishes_a_breaker_from_the_subpanel_it_feeds():
     assert warnings == []
     assert [node.type for node in diagram.nodes] == ["breaker", "subpanel"]
     assert diagram.feeds == (Feed("line/p07", "line/garage"),)
+
+
+def test_surge_protector_and_inverter_allow_multiple_inputs():
+    diagram = Diagram(
+        nodes=(
+            Node("icp", "main_switch", "ICP"),
+            Node("pv", "solar_panels", "Placas"),
+            Node("rcd_fv", "rcd", "Diferencial FV"),
+            Node("surge", "surge_protector", "Protector"),
+            Node("inv", "inverter", "Inversor"),
+        ),
+        feeds=(
+            Feed("icp", "surge"),
+            Feed("rcd_fv", "surge"),
+            Feed("pv", "inv"),
+            Feed("rcd_fv", "inv"),
+        ),
+    )
+    assert len(diagram.feeds) == 4
+    with pytest.raises(ValueError, match="invalid_feed"):
+        Diagram(
+            nodes=(
+                Node("a", "rcd", "A"),
+                Node("b", "rcd", "B"),
+                Node("c", "breaker", "C"),
+            ),
+            feeds=(Feed("a", "c"), Feed("b", "c")),
+        )
