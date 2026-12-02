@@ -14,6 +14,10 @@ from typing import Any
 
 ON_STATES = frozenset({"on", "open", "playing", "heat", "cool"})
 OFF_STATES = frozenset({"off", "closed", "idle", "standby"})
+# A media player draws power whenever the device is awake: "idle" (home screen) and
+# "paused" are on. Only off/standby mean off; unavailable says nothing.
+MEDIA_OFF_STATES = frozenset({"off", "standby"})
+MEDIA_UNKNOWN_STATES = frozenset({"unavailable", "unknown"})
 VIRTUAL_PREFIX = "known:"
 
 
@@ -63,6 +67,10 @@ def known_load_power(load: KnownLoad, state: str | None) -> float | None:
     if state is None:
         return None
     s = state.lower()
+    if load.entity_id.startswith("media_player."):
+        if s in MEDIA_UNKNOWN_STATES:
+            return None
+        return 0.0 if s in MEDIA_OFF_STATES else load.power_w
     if s in ON_STATES:
         return load.power_w
     if s in OFF_STATES:

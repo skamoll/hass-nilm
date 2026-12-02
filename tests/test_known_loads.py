@@ -67,3 +67,12 @@ def test_residual_ignores_known_light() -> None:
     assert step(0, 150.0, "off") == 150.0
     assert step(5, 262.0, "on") == pytest.approx(152.0)
     assert step(30, 151.0, "off") == 151.0
+
+
+def test_media_player_is_on_unless_off() -> None:
+    tv = KnownLoad("media_player.television", 94.0)
+    for state in ("playing", "paused", "idle", "on", "buffering"):
+        assert known_load_power(tv, state) == 94.0
+    assert known_load_power(tv, "off") == 0.0
+    assert known_load_power(tv, "standby") == 0.0
+    assert known_load_power(tv, "unavailable") is None
