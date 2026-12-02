@@ -330,8 +330,11 @@ class DiagramAnalysis:
             placement = {
                 "node_id": point_id,
                 "name": point_node.name,
-                "parent_name": ", ".join(self.nodes[parent_id].name for parent_id in parent_ids)
-                if parent_ids else None,
+                "parent_name": (
+                    ", ".join(self.nodes[parent_id].name for parent_id in parent_ids)
+                    if parent_ids
+                    else None
+                ),
                 "access": point_node.clamp_access,
                 "other_loads": [node.name for node in others],
             }
