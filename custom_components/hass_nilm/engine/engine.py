@@ -213,26 +213,36 @@ class NilmLineEngine:
                     det.last_cycle = cc
                 completed_cycles.append(cc)
 
+            # Gate published state after integration so the candidate keeps its start,
+            # energy and share of the residual while it is still below the threshold.
+            is_running = (
+                out.is_running
+                and det.current_cycle_energy_kwh >= det.profile.min_running_energy_kwh
+            )
             dur_min = (
                 round(max(0.0, (sample.timestamp - out.cycle_start_time).total_seconds() / 60.0), 2)
-                if out.is_running and out.cycle_start_time is not None
+                if is_running and out.cycle_start_time is not None
                 else 0.0
             )
             statuses[aid] = ApplianceStatus(
                 appliance_id=aid,
                 name=det.profile.name,
                 archetype=det.profile.archetype,
-                is_running=out.is_running,
-                phase=out.phase,
-                attributed_power_w=attr_w,
+                is_running=is_running,
+                phase=out.phase if is_running else "off",
+                attributed_power_w=attr_w if is_running else 0.0,
                 total_energy_kwh=round(det.total_energy_kwh, 4),
-                current_cycle_energy_kwh=round(det.current_cycle_energy_kwh, 4),
+                current_cycle_energy_kwh=round(det.current_cycle_energy_kwh, 4)
+                if is_running
+                else 0.0,
                 current_cycle_duration_min=dur_min,
-                high_blocks_in_cycle=out.high_blocks_in_cycle,
+                high_blocks_in_cycle=out.high_blocks_in_cycle if is_running else 0,
                 last_cycle=det.last_cycle,
             )
 
-        total_inferred_w = round(sum(clamped.values()), 2)
+        total_inferred_w = round(
+            sum(power_w for aid, power_w in clamped.items() if statuses[aid].is_running), 2
+        )
         unexplained_w = round(max(0.0, res.filtered_residual_w - total_inferred_w), 2)
 
         return LineFrame(

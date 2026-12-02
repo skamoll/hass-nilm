@@ -53,6 +53,10 @@ Select a profile to inspect its power band, upstream sensor and downstream sub-m
 
 Use **Edit profile** to rename or tune an appliance while keeping its detector ID and Home Assistant entity identities. **Delete profile** asks for confirmation before removing the detector. Unnamed patterns can be named or ignored in **Settings → System → Repairs**.
 
+Set **Minimum energy to show as running** (`min_running_energy_kwh`) to suppress short false starts. The running and phase sensors stay off and the power sensor reads 0 W until a confirmed run accumulates that many kWh. The default of 0 publishes the run as soon as the detector confirms it. For example, a threshold of 0.005 kWh takes about 72 seconds to reach at 250 W. Use a threshold below the energy of the shortest run you want to see.
+
+The threshold affects live reporting. Cycle validation still uses `min_cycle_energy_kwh` and the detector's duration rules. Completed cycles keep their detected start and full energy. A run that crosses the reporting threshold can still be discarded later if it exceeds `max_duration_s`. Try the threshold on recorded data using `appliance_overrides` in the replay action.
+
 ## Entities Created per Appliance
 
 | Platform | Entity Key | Device / State Class | Unit | Purpose |

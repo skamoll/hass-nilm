@@ -254,12 +254,19 @@ async def test_new_pattern_is_asked_named_and_becomes_a_detector(
         energy_entity = entities.async_get_entity_id("sensor", DOMAIN, unique_id)
         assert energy_entity is not None
         result = await options.async_configure(
-            flow_id, {"name": "Kettle", "min_power_w": 1700, "max_power_w": 2300}
+            flow_id,
+            {
+                "name": "Kettle",
+                "min_power_w": 1700,
+                "max_power_w": 2300,
+                "min_running_energy_kwh": 0.005,
+            },
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY
         await hass.async_block_till_done()
         app = next(a for a in entry.options[CONF_APPLIANCES] if a[CONF_APPLIANCE_ID] == "hervidor")
         assert app[CONF_APPLIANCE_NAME] == "Kettle"
+        assert app["min_running_energy_kwh"] == 0.005
         assert app[CONF_PROGRAMS] == [{"name": "Boil", "expected_energy_kwh": 0.1}]
         assert entities.async_get_entity_id("sensor", DOMAIN, unique_id) == energy_entity
 

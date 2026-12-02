@@ -108,6 +108,7 @@ class ApplianceProfile:
     dedicated_meter: bool = False
     phases: tuple[PhaseSpec, ...] = ()
     programs: tuple[ProgramFingerprint, ...] = ()
+    min_running_energy_kwh: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)

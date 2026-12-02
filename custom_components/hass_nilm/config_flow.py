@@ -35,6 +35,7 @@ from .const import (
     CONF_MIN_HIGH_BLOCKS,
     CONF_MIN_ON_S,
     CONF_MIN_POWER_W,
+    CONF_MIN_RUNNING_ENERGY_KWH,
     CONF_NOMINAL_POWER_W,
     CONF_OFF_DEBOUNCE_S,
     CONF_PARENT_POWER_ENTITY,
@@ -289,6 +290,18 @@ def _appliance_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
                     min=0.0,
                     max=50.0,
                     step=0.01,
+                    unit_of_measurement="kWh",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Optional(
+                CONF_MIN_RUNNING_ENERGY_KWH,
+                default=float(d.get(CONF_MIN_RUNNING_ENERGY_KWH, 0.0)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0.0,
+                    max=50.0,
+                    step="any",
                     unit_of_measurement="kWh",
                     mode=selector.NumberSelectorMode.BOX,
                 )

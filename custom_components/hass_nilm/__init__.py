@@ -38,6 +38,7 @@ from .const import (
     CONF_MIN_HIGH_BLOCKS,
     CONF_MIN_ON_S,
     CONF_MIN_POWER_W,
+    CONF_MIN_RUNNING_ENERGY_KWH,
     CONF_NOMINAL_POWER_W,
     CONF_OFF_DEBOUNCE_S,
     CONF_PHASES,
@@ -146,7 +147,9 @@ def _register_services(hass: HomeAssistant) -> None:
             a for a in entry.options.get(CONF_APPLIANCES, []) if a.get(CONF_APPLIANCE_ID) != aid
         ]
         dev_reg = dr.async_get(hass)
-        dev = dev_reg.async_get_device(identifiers={(DOMAIN, f"{entry.entry_id}_{aid}")})
+        dev = dev_reg.async_get_device_by_identifier(
+            (DOMAIN, f"{entry.entry_id}_{aid}"), entry.entry_id
+        )
         if dev is not None:
             dev_reg.async_remove_device(dev.id)
         hass.config_entries.async_update_entry(
@@ -267,6 +270,9 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Optional(CONF_HIGH_BLOCK_THRESHOLD_W, default=1000.0): vol.Coerce(float),
                 vol.Optional(CONF_HIGH_BLOCK_MIN_S, default=60.0): vol.Coerce(float),
                 vol.Optional(CONF_MIN_CYCLE_ENERGY_KWH, default=0.02): vol.Coerce(float),
+                vol.Optional(CONF_MIN_RUNNING_ENERGY_KWH, default=0.0): vol.All(
+                    vol.Coerce(float), vol.Range(min=0.0, max=50.0)
+                ),
                 vol.Optional(CONF_MIN_HIGH_BLOCKS, default=0): vol.Coerce(int),
                 vol.Optional(CONF_DEDICATED_METER, default=False): cv.boolean,
                 vol.Optional(CONF_PHASES): list,

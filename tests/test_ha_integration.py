@@ -157,12 +157,15 @@ async def test_ha_end_to_end_disaggregation_services_and_unload(
                 "archetype": "cycling",
                 "min_power_w": 1900,
                 "max_power_w": 2500,
+                "min_running_energy_kwh": 0.005,
             },
             blocking=True,
         )
         await hass.async_block_till_done()
         coord = hass.data[DOMAIN][entry.entry_id]
-        assert "bosch_oven" in coord.engine.profiles
+        assert coord.engine.profiles["bosch_oven"].min_running_energy_kwh == 0.005
+        oven_identifier = (DOMAIN, f"{entry.entry_id}_bosch_oven")
+        assert dev_reg.async_get_device_by_identifier(oven_identifier, entry.entry_id) is not None
 
         # Remove it via admin service
         await hass.services.async_call(
@@ -177,6 +180,8 @@ async def test_ha_end_to_end_disaggregation_services_and_unload(
         await hass.async_block_till_done()
         coord = hass.data[DOMAIN][entry.entry_id]
         assert "bosch_oven" not in coord.engine.profiles
+        assert dev_reg.async_get_device_by_identifier(oven_identifier, entry.entry_id) is None
+        assert "device_registry.async_get_device`" not in caplog.text
 
         assert hass.services.has_service(DOMAIN, "replay_line")
 

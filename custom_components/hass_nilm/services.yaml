@@ -110,6 +110,17 @@ upsert_appliance:
           min: 5
           max: 25000
           unit_of_measurement: W
+    min_running_energy_kwh:
+      name: Minimum energy to show as running
+      description: Keep running and power inactive until the run reaches this energy.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 50
+          step: any
+          unit_of_measurement: kWh
+          mode: box
     dedicated_meter:
       name: Dedicated meter mode
       default: false

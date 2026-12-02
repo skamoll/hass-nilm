@@ -39,7 +39,9 @@ The integration runs inside Home Assistant. The engine is Python with standard-l
 
 ### Detector lifecycle
 
-A `step` detector records the candidate timestamp at the rising edge, accumulates provisional energy during confirmation, and publishes `running` once the configured hold elapses. It closes the cycle on a qualifying falling edge, sustained low power, or the maximum run time. An optional maximum duration can discard an overlong match. The `cycling` detector groups recurring active bursts separated by thermal pauses. The `multiphase` detector tracks ordered phases and can compare a completed cycle with configured program fingerprints. [Detector implementation](../custom_components/hass_nilm/engine/detectors.py) · [Field validation](refrigerator-compressor-validation.md)
+A `step` detector records the candidate timestamp at the rising edge and accumulates provisional energy during the configured confirmation hold. It closes the cycle on a qualifying falling edge, sustained low power, or the maximum run time. An optional maximum duration can discard an overlong match. The `cycling` detector groups recurring active bursts separated by thermal pauses. The `multiphase` detector tracks ordered phases and can compare a completed cycle with configured program fingerprints. [Detector implementation](../custom_components/hass_nilm/engine/detectors.py) · [Field validation](refrigerator-compressor-validation.md)
+
+The line engine applies the optional minimum running energy after allocation and integration. Until the confirmed session reaches the threshold, the published appliance status is off and its allocated power is reported as unexplained at the line level. Allocation to other detectors and cycle accounting continue from the candidate's original start. Replay reads the same published running status as the live entities. [Line engine](../custom_components/hass_nilm/engine/engine.py) · [Replay](../custom_components/hass_nilm/engine/replay.py)
 
 ## History and persistence
 
