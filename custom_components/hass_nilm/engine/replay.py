@@ -10,7 +10,7 @@ reference meter (for example a whole-RCD clamp meter upstream of the line's own 
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from statistics import median
@@ -19,6 +19,7 @@ from .engine import NilmLineEngine
 from .models import ApplianceProfile, CompletedCycle, LineSample, SourceLineConfig, SubmeterReading
 
 Series = Sequence[tuple[datetime, float]]
+ReferenceSeries = Sequence[tuple[datetime, float | None]]
 
 # Offsets (s) used to read the reference level before and after an edge. A start spike
 # (1-6 s) lands between them, and the median of three ignores one stray reading.
@@ -72,14 +73,14 @@ class ReplayReport:
     still_running: tuple[str, ...]
 
 
-def _value_at(series: Series, times: list[datetime], ts: datetime) -> float | None:
+def _value_at(series: ReferenceSeries, times: list[datetime], ts: datetime) -> float | None:
     """Last value at or before ts (Home Assistant states hold until they change)."""
     i = bisect_right(times, ts) - 1
     return series[i][1] if i >= 0 else None
 
 
 def _level(
-    series: Series, times: list[datetime], ts: datetime, offsets: Iterable[float]
+    series: ReferenceSeries, times: list[datetime], ts: datetime, offsets: Iterable[float]
 ) -> float | None:
     vals = [
         v
@@ -89,9 +90,14 @@ def _level(
     return median(vals) if vals else None
 
 
-def reference_check(cycle: CompletedCycle, reference: Series) -> ReferenceCheck:
+def reference_check(cycle: CompletedCycle, reference: ReferenceSeries) -> ReferenceCheck:
     """Measure the reference meter's rise at the start and fall at the end of a cycle."""
-    times = [t for t, _ in reference]
+    return _reference_check(cycle, reference, [t for t, _ in reference])
+
+
+def _reference_check(
+    cycle: CompletedCycle, reference: ReferenceSeries, times: list[datetime]
+) -> ReferenceCheck:
     hours = max(cycle.duration_min / 60.0, 1e-9)
     expected = cycle.energy_kwh * 1000.0 / hours
 
@@ -111,19 +117,17 @@ def reference_check(cycle: CompletedCycle, reference: Series) -> ReferenceCheck:
 
 def _evaluation_times(
     event_times: list[datetime], end: datetime, heartbeat_s: float
-) -> list[datetime]:
+) -> Iterator[datetime]:
     """Every sample time, plus a heartbeat 15 s after the latest evaluation."""
-    out: list[datetime] = []
     beat = timedelta(seconds=heartbeat_s)
     nxt = 0
     t = event_times[0]
     while t <= end:
-        out.append(t)
+        yield t
         while nxt < len(event_times) and event_times[nxt] <= t:
             nxt += 1
         tick = t + beat
         t = min(tick, event_times[nxt]) if nxt < len(event_times) else tick
-    return out
 
 
 def replay_line(
@@ -135,7 +139,7 @@ def replay_line(
     start: datetime,
     end: datetime,
     heartbeat_s: float = 15.0,
-    reference: Series | None = None,
+    reference: ReferenceSeries | None = None,
 ) -> ReplayReport:
     """Replay recorded samples; history before ``start`` only warms the detectors up."""
     submeters = submeters or {}
@@ -183,9 +187,11 @@ def replay_line(
             for c in cycles
         )
         runs.append(ReplayRun(aid, run_start, run_end, became))
-    refs: tuple[ReferenceCheck | None, ...] = tuple(
-        reference_check(c, reference) if reference else None for c in cycles
-    )
+    if reference:
+        ref_times = [t for t, _ in reference]
+        refs = tuple(_reference_check(c, reference, ref_times) for c in cycles)
+    else:
+        refs = (None,) * len(cycles)
     return ReplayReport(
         start=start,
         end=end,

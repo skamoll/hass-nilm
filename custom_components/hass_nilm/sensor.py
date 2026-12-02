@@ -14,14 +14,18 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfPower
-from homeassistant.core import HomeAssistant
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfEnergy, UnitOfPower
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import NilmLineCoordinator
 from .engine import ApplianceStatus, LineFrame
-from .entity import NilmApplianceEntity, NilmLineEntity
+from .engine.self_check import CheckCounts
+from .entity import NilmApplianceEntity, NilmLineEntity, appliance_device_info, line_device_info
+from .self_check import ReferenceSelfCheck
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -271,6 +275,59 @@ class NilmApplianceLastCycleSensor(NilmApplianceEntity, SensorEntity):
         }
 
 
+class NilmReferenceConfirmationSensor(CoordinatorEntity[ReferenceSelfCheck], SensorEntity):
+    """Daily reference confirmation for one appliance or the whole line."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "reference_confirmation"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_suggested_display_precision = 1
+
+    def __init__(
+        self, check: ReferenceSelfCheck, device: DeviceInfo, appliance_id: str | None = None
+    ) -> None:
+        super().__init__(check)
+        self._appliance_id = appliance_id
+        self._attr_unique_id = (
+            f"{check.entry.entry_id}_{appliance_id}_reference_confirmation"
+            if appliance_id is not None
+            else f"{check.entry.entry_id}_line_reference_confirmation_total"
+        )
+        self._attr_device_info = device
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.reference_entity is not None and super().available
+
+    @property
+    def _counts(self) -> CheckCounts | None:
+        result = self.coordinator.data
+        if result is None:
+            return None
+        if self._appliance_id is None:
+            return result["totals"]
+        return result["appliances"].get(self._appliance_id)
+
+    @property
+    def native_value(self) -> float | None:
+        counts = self._counts
+        return counts["confirmation_pct"] if counts else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        result = self.coordinator.data
+        counts = self._counts
+        if result is None or counts is None:
+            return {}
+        return {
+            "start": result["start"],
+            "end": result["end"],
+            "reference_entity": result["reference_entity"],
+            **{key: value for key, value in counts.items() if key != "confirmation_pct"},
+        }
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -290,3 +347,30 @@ async def async_setup_entry(
             ]
         )
     async_add_entities(entities)
+
+    check = coord.self_check
+    added = False
+
+    @callback
+    def add_reference_sensors() -> None:
+        nonlocal added
+        if added or check.reference_entity is None:
+            return
+        added = True
+        async_add_entities(
+            [
+                NilmReferenceConfirmationSensor(check, line_device_info(coord)),
+                *(
+                    NilmReferenceConfirmationSensor(
+                        check,
+                        appliance_device_info(coord, aid, profile.name, profile.archetype.value),
+                        aid,
+                    )
+                    for aid, profile in coord.engine.profiles.items()
+                ),
+            ]
+        )
+
+    add_reference_sensors()
+    if not added:
+        entry.async_on_unload(check.async_add_listener(add_reference_sensors))

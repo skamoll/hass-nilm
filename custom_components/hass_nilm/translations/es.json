@@ -206,6 +206,9 @@
       },
       "energy_closure": {
         "name": "Cierre energético de submedidores"
+      },
+      "reference_confirmation": {
+        "name": "Confirmación con el contador de referencia"
       }
     },
     "binary_sensor": {
@@ -246,6 +249,22 @@
         },
         "abort": {
           "line_not_loaded": "Esta línea NILM no está cargada ahora mismo. Inténtalo más tarde."
+        }
+      }
+    },
+    "reference_confirmation_low": {
+      "title": "Ha bajado la confirmación de {appliance} en {line}",
+      "description": "El contador de referencia confirmó {confirmed} de {checked} ciclos evaluables ({rate} %) de **{appliance}** en **{line}** durante la última comprobación con suficientes ciclos. Revisa el historial de los contadores y el perfil del aparato."
+    }
+  },
+  "services": {
+    "run_self_check": {
+      "name": "Comprobar con el contador de referencia",
+      "description": "Repite las últimas 24 horas con los perfiles guardados y publica los resultados de confirmación.",
+      "fields": {
+        "config_entry_id": {
+          "name": "ID de la entrada de configuración",
+          "description": "Línea que se va a comprobar. Es opcional cuando solo hay una línea."
         }
       }
     }

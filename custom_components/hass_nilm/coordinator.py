@@ -6,7 +6,7 @@ import json
 import logging
 import time
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfPower
@@ -74,6 +74,9 @@ from .engine import (
     known_load_power,
     parse_known_loads,
 )
+
+if TYPE_CHECKING:
+    from .self_check import ReferenceSelfCheck
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -195,6 +198,8 @@ def runtime_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
 
 class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
     """Coordinate live state-change listeners and heartbeat evaluations for one SourceLine."""
+
+    self_check: ReferenceSelfCheck
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.entry = entry

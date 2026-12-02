@@ -44,6 +44,25 @@ The `hass_nilm.replay_line` action runs a line's Recorder history through its de
 
 Pass `appliance_overrides` (for example `{"nevera": {"priority": 50}}`) or `extra_appliances` to try profile changes without saving them. Periods of up to 7 days; one hour before the start is used to warm the detectors up.
 
+## Daily reference confirmation
+
+At 04:20 in Home Assistant's local time zone, Hass-NILM replays the previous 24 hours of Recorder history with the saved appliance profiles. A line qualifies when its parent meter is configured as a sub-meter on another Hass-NILM line. The parent meter of that upstream line supplies the independent reference, such as a clamp meter upstream of one or more breaker meters. Keep the line's meter, its configured sub-meters, and the reference meter in Recorder history.
+
+The **Reference confirmation** diagnostic sensor on each appliance shows the percentage of checked cycles whose start and end steps were both visible on the reference meter. The line's diagnostic sensor pools the appliance counts to calculate one percentage. Each sensor includes the time interval, reference entity, counts of confirmed and unconfirmed cycles, cycles without usable reference data, ended runs that did not become cycles (flickers), and detected cycle energy in kWh. The percentage is unknown when no cycle could be checked.
+
+With at least eight checked cycles, an appliance opens a Repairs warning if confirmation drops below 60% or more than 25 percentage points below its median for eligible checks in the previous seven local calendar days. An eligible check that meets both thresholds clears the warning. Results survive restarts, with one snapshot per local date for up to 14 days.
+
+Run the same check any time from **Developer Tools → Actions**. The action returns the period, counts and percentage for each appliance and the line totals. An on-demand check publishes its result and updates the snapshot for that local date.
+
+```yaml
+action: hass_nilm.run_self_check
+data:
+  config_entry_id: your_line_entry_id
+response_variable: reference_check
+```
+
+Omit `config_entry_id` if only one Hass-NILM line is loaded. A line without an upstream reference or an available Recorder reports that the check was skipped.
+
 ## Managing appliances
 
 Open **Appliances** in the Home Assistant sidebar to browse profiles across all source lines. The panel shows observed power and duration bands, recent cycle energy, and pending patterns. Observed bands use a common scale and show P10, the median, and P90. Profiles without observations show their configured power range. **Open profile settings** leads to the native Home Assistant configuration for that profile's line.

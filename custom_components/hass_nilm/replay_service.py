@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
+from math import isfinite
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -19,11 +21,11 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import build_line_config, dict_to_appliance_profile, state_to_watts
-from .engine import known_load_power, parse_known_loads, replay_line
+from .engine import ApplianceProfile, ReplayReport, known_load_power, parse_known_loads, replay_line
 
 WARM_UP = timedelta(hours=1)
 MAX_SPAN = timedelta(days=7)
-CHUNK = timedelta(days=1)
+CHUNK = timedelta(hours=6)
 
 Series = list[tuple[datetime, float]]
 
@@ -43,14 +45,15 @@ def find_reference_entity(hass: HomeAssistant, entry: ConfigEntry) -> str | None
         if other.entry_id == entry.entry_id:
             continue
         o = _merged(other)
-        if parent in (o.get(CONF_SUBMETER_ENTITIES) or ()):
-            return str(o[CONF_PARENT_POWER_ENTITY])
+        meter = o.get(CONF_PARENT_POWER_ENTITY)
+        if meter and meter != parent and parent in (o.get(CONF_SUBMETER_ENTITIES) or ()):
+            return meter
     return None
 
 
 def _profiles(
     entry: ConfigEntry, overrides: dict[str, dict[str, Any]], extra: list[dict[str, Any]]
-) -> list:
+) -> list[ApplianceProfile]:
     out = []
     for raw in _merged(entry).get(CONF_APPLIANCES, []):
         data = {**raw, **overrides.get(str(raw.get(CONF_APPLIANCE_ID)), {})}
@@ -59,36 +62,52 @@ def _profiles(
     return out
 
 
-def _load_states(hass: HomeAssistant, entity: str, start: datetime, end: datetime) -> list:
+def _iter_states(
+    hass: HomeAssistant, entity: str, start: datetime, end: datetime, *, no_attributes: bool
+) -> Iterator[State]:
     from homeassistant.components.recorder import history as recorder_history
 
-    states: list = []
-    t0, first = start, True
+    t0 = start
     while t0 < end:
         t1 = min(end, t0 + CHUNK)
-        states.extend(
-            recorder_history.state_changes_during_period(
-                hass, t0, t1, entity, no_attributes=True, include_start_time_state=first
-            ).get(entity, [])
-        )
-        first = False
+        # Recorder excludes both bounds. Include the exact seam in the later query.
+        first = t0 == start
+        yield from recorder_history.state_changes_during_period(
+            hass,
+            t0 if first else t0 - timedelta(microseconds=1),
+            t1,
+            entity,
+            no_attributes=no_attributes,
+            include_start_time_state=first,
+        ).get(entity, [])
         t0 = t1
-    return states
 
 
 def _power_series(hass: HomeAssistant, entity: str, start: datetime, end: datetime) -> Series:
     out: Series = []
-    for st in _load_states(hass, entity, start, end):
+    for st in _iter_states(hass, entity, start, end, no_attributes=False):
         w = state_to_watts(st)
-        if w is not None:
+        if w is not None and isfinite(w):
             out.append((st.last_updated, w))
     return out
 
 
+def _reference_series(
+    hass: HomeAssistant, entity: str, start: datetime, end: datetime
+) -> list[tuple[datetime, float | None]]:
+    out: list[tuple[datetime, float | None]] = []
+    for st in _iter_states(hass, entity, start, end, no_attributes=False):
+        watts = state_to_watts(st)
+        value = watts if watts is not None and isfinite(watts) else None
+        out.append((st.last_updated, value))
+    # Do not carry the last reading into offsets beyond the end of the history.
+    out.append((end, None))
+    return out
+
+
 def _known_load_series(
-    hass: HomeAssistant, entry: ConfigEntry, start: datetime, end: datetime
+    hass: HomeAssistant, merged: dict[str, Any], start: datetime, end: datetime
 ) -> dict[str, Series]:
-    merged = _merged(entry)
     try:
         loads = parse_known_loads(merged.get(CONF_KNOWN_LOADS) or merged.get(CONF_KNOWN_LOADS_JSON))
     except ValueError:
@@ -96,7 +115,7 @@ def _known_load_series(
     out: dict[str, Series] = {}
     for load in loads:
         series: Series = []
-        for st in _load_states(hass, load.entity_id, start, end):
+        for st in _iter_states(hass, load.entity_id, start, end, no_attributes=True):
             w = known_load_power(load, st.state)
             if w is not None:
                 series.append((st.last_changed, w))
@@ -108,18 +127,19 @@ def _iso(ts: datetime | None) -> str | None:
     return dt_util.as_local(ts).isoformat(timespec="seconds") if ts else None
 
 
-async def async_replay_line(
+async def async_replay_history[ResultT](
     hass: HomeAssistant,
     entry: ConfigEntry,
     *,
     start: datetime,
     end: datetime,
-    reference_entity: str | None = None,
-    use_reference: bool = True,
+    reference: str | None,
+    summarize: Callable[[ReplayReport, list[ApplianceProfile]], ResultT],
+    check_coverage: bool = False,
     overrides: dict[str, dict[str, Any]] | None = None,
     extra_appliances: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Replay a line over [start, end] and return cycles, flickers and reference checks."""
+) -> ResultT:
+    """Run the Recorder reads, replay and report processing on its executor."""
     from homeassistant.components.recorder import get_instance
 
     start, end = dt_util.as_utc(start), dt_util.as_utc(end)
@@ -130,21 +150,24 @@ async def async_replay_line(
     merged = _merged(entry)
     config = build_line_config(entry)
     profiles = _profiles(entry, overrides or {}, extra_appliances or [])
-    reference = reference_entity or (find_reference_entity(hass, entry) if use_reference else None)
     load_from = start - WARM_UP
 
-    def job() -> Any:
+    def job() -> ResultT:
         parent = _power_series(hass, merged[CONF_PARENT_POWER_ENTITY], load_from, end)
         subs = {
             s: _power_series(hass, s, load_from, end)
             for s in merged.get(CONF_SUBMETER_ENTITIES) or ()
         }
-        subs.update(_known_load_series(hass, entry, load_from, end))
-        ref = _power_series(hass, reference, start - WARM_UP, end) if reference else None
-        return replay_line(config, profiles, parent, subs, start=start, end=end, reference=ref)
+        subs.update(_known_load_series(hass, merged, load_from, end))
+        read_reference = _reference_series if check_coverage else _power_series
+        ref = read_reference(hass, reference, load_from, end) if reference else None
+        report = replay_line(config, profiles, parent, subs, start=start, end=end, reference=ref)
+        return summarize(report, profiles)
 
-    report = await get_instance(hass).async_add_executor_job(job)
+    return await get_instance(hass).async_add_executor_job(job)
 
+
+def _replay_details(report: ReplayReport, _profiles: list[ApplianceProfile]) -> dict[str, Any]:
     cycles = []
     summary: dict[str, dict[str, Any]] = {}
     for cyc, ref in zip(report.cycles, report.reference, strict=True):
@@ -185,13 +208,37 @@ async def async_replay_line(
             }
         )
     return {
-        "line": entry.title,
-        "start": _iso(start),
-        "end": _iso(end),
-        "reference_entity": reference,
+        "start": _iso(report.start),
+        "end": _iso(report.end),
         "evaluations": report.evaluations,
         "summary": summary,
         "cycles": cycles,
         "running_without_cycle": flickers,
         "still_running": list(report.still_running),
     }
+
+
+async def async_replay_line(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    *,
+    start: datetime,
+    end: datetime,
+    reference_entity: str | None = None,
+    use_reference: bool = True,
+    overrides: dict[str, dict[str, Any]] | None = None,
+    extra_appliances: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Replay a line over [start, end] and return cycles, flickers and reference checks."""
+    reference = reference_entity or (find_reference_entity(hass, entry) if use_reference else None)
+    details = await async_replay_history(
+        hass,
+        entry,
+        start=start,
+        end=end,
+        reference=reference,
+        summarize=_replay_details,
+        overrides=overrides,
+        extra_appliances=extra_appliances,
+    )
+    return {"line": entry.title, "reference_entity": reference, **details}

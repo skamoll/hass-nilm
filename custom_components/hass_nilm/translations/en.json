@@ -206,6 +206,9 @@
       },
       "energy_closure": {
         "name": "Sub-meters energy closure"
+      },
+      "reference_confirmation": {
+        "name": "Reference confirmation"
       }
     },
     "binary_sensor": {
@@ -246,6 +249,22 @@
         },
         "abort": {
           "line_not_loaded": "This NILM line is not loaded right now. Try again later."
+        }
+      }
+    },
+    "reference_confirmation_low": {
+      "title": "Reference confirmation dropped for {appliance} on {line}",
+      "description": "The reference meter confirmed {confirmed} of {checked} checked cycles ({rate}%) for **{appliance}** on **{line}** in the latest check with enough cycles. Review the meter history and the appliance profile."
+    }
+  },
+  "services": {
+    "run_self_check": {
+      "name": "Run reference self-check",
+      "description": "Replay the previous 24 hours with saved profiles and publish the reference confirmation results.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry ID",
+          "description": "Line to check (optional when only one line exists)."
         }
       }
     }

@@ -227,3 +227,13 @@ replay_line:
       description: Candidate appliance profiles to try alongside the saved ones (same fields as upsert_appliance).
       selector:
         object:
+
+run_self_check:
+  name: Run reference self-check
+  description: Replay the previous 24 hours with saved profiles and publish the reference confirmation results.
+  fields:
+    config_entry_id:
+      name: Config entry ID
+      description: Line to check (optional when only one line exists).
+      selector:
+        text:

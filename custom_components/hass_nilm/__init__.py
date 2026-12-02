@@ -53,6 +53,7 @@ from .discovery_manager import PatternDiscovery
 from .engine import Archetype
 from .recorder_scanner import async_scan_entity_history
 from .replay_service import async_replay_line
+from .self_check import ReferenceSelfCheck, async_remove_self_check
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -182,6 +183,20 @@ def _register_services(hass: HomeAssistant) -> None:
         manager: PatternDiscovery = hass.data[DOMAIN][entry.entry_id].patterns
         summary = await manager.async_run(days=int(call.data.get("days", 30)))
         return {"line": entry.title, **summary, "patterns": manager.as_dict()["patterns"]}
+
+    async def handle_run_self_check(call: ServiceCall) -> dict[str, Any]:
+        await _async_ensure_admin(hass, call)
+        entry = _resolve_entry(hass, call)
+        return await hass.data[DOMAIN][entry.entry_id].self_check.async_run()
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "run_self_check",
+        handle_run_self_check,
+        vol.Schema({vol.Optional("config_entry_id"): cv.string}),
+        supports_response=SupportsResponse.ONLY,
+    )
 
     async_register_admin_service(
         hass,
@@ -325,6 +340,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     else:
         await coordinator.async_restore_runtime()
     await coordinator.async_config_entry_first_refresh()
+    coordinator.self_check = ReferenceSelfCheck(hass, entry, coordinator.engine.profiles)
+    await coordinator.self_check.async_setup_check()
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
     coordinator.patterns = PatternDiscovery(
@@ -364,6 +381,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "remove_appliance",
                 "discover_patterns",
                 "replay_line",
+                "run_self_check",
             ):
                 hass.services.async_remove(DOMAIN, svc)
             hass.data.pop(f"{DOMAIN}_services_registered", None)
@@ -371,6 +389,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Discard both forms of runtime state when the entry is deleted."""
+    """Discard saved runtime state and reference-check data for a deleted line."""
     hass.data.get(_HANDOFF_KEY, {}).pop(entry.entry_id, None)
     await runtime_store(hass, entry.entry_id).async_remove()
+    await async_remove_self_check(hass, entry)
