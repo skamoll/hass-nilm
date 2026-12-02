@@ -73,6 +73,11 @@
   "feed": "Incoming feed",
   "connection": "Connection",
   "invalidParent": "That connection would create a loop.",
+  "invalidConnection": "That connection is not allowed or would create a loop.",
+  "addUpstream": "Add incoming feed",
+  "assignClampMeter": "Assign clamp meter",
+  "editClampMeters": "Edit clamp meters",
+  "clampMeters": "Clamp meters on feed",
   "input": "Incoming feed port",
   "output": "Outgoing feed port",
   "meter": "Meter",
@@ -80,7 +85,11 @@
   "addMeter": "Add meter",
   "meterName": "Meter label",
   "entity": "HA power entity",
-  "technology": "Meter technology",
+  "technology": "Technology",
+  "mounting": "Mounting",
+  "mountingUnknown": "Generic / Unspecified",
+  "mountingClamp": "Clamp (on feed)",
+  "mountingInline": "In-line / Series",
   "unknown": "Unknown",
   "meterKind": "Meter symbol",
   "pin": "Attach to",
@@ -145,7 +154,7 @@
   "gridCategory": "Grid & generation",
   "protectionCategory": "Protection",
   "distributionCategory": "Distribution",
-  "metersCategory": "Meters",
+  "metersCategory": "In-line meters",
   "appliancesCategory": "Appliances",
   "blue": "Blue",
   "green": "Green",
@@ -208,12 +217,16 @@
       "Wi-Fi power measurement"
     ],
     "meter_generic": [
-      "Power meter",
-      "Meter with any transport"
+      "Generic power meter",
+      "Meter with any technology"
+    ],
+    "inline_meter": [
+      "In-line meter",
+      "Sonoff POW, Tongou or generic series meter"
     ],
     "smart_plug": [
-      "Smart plug",
-      "Plug-level power measurement"
+      "Smart plug meter",
+      "In-line plug-level power measurement"
     ],
     "hair_dryer": [
       "Hair dryer",

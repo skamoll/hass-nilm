@@ -16,11 +16,20 @@ class MeterSource:
     name: str
     technology: str = "unknown"
     smart_plug: bool = False
+    mounting: str = "unknown"
+
+    @property
+    def resolved_mounting(self) -> str:
+        if self.smart_plug:
+            return "inline"
+        return self.mounting
 
     @property
     def kind(self) -> str:
         if self.smart_plug:
             return "smart_plug"
+        if self.resolved_mounting == "inline":
+            return "inline_meter"
         return f"meter_{self.technology}" if self.technology != "unknown" else "meter_generic"
 
 
@@ -109,7 +118,12 @@ def propose_diagram(
             return
         source = meter_sources.get(entity, MeterSource(entity_names.get(entity, entity)))
         meters[entity] = Meter(
-            entity, point, technology=source.technology, kind=source.kind, name=source.name
+            entity,
+            point,
+            technology=source.technology,
+            kind=source.kind,
+            name=source.name,
+            mounting=source.resolved_mounting,
         )
 
     def connect(child: str, parent: str, label: str) -> None:

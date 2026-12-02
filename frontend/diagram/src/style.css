@@ -209,13 +209,41 @@ input[type=checkbox] { accent-color: var(--accent); }
 .meter-badge .mdi-icon { width: 13px; height: 13px; color: var(--accent); }
 .state-badge.running { background: var(--active); color: var(--primary-text-color); font-weight: 650; }
 .canvas .react-flow__handle { width: 12px; height: 12px; border-width: 2px; }
-.edge-meters {
+.edge-clamp-trigger {
   position: absolute;
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   flex-wrap: wrap;
-  padding: 2px;
+  gap: 4px;
+  padding: 4px;
   min-height: 0;
+  border: none;
+  background: transparent;
   pointer-events: all;
+}
+.edge-clamp-trigger.has-meters {
+  padding: 2px 5px 2px 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 1px 4px #0002;
+}
+.edge-clamp-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex: none;
+  background: #1e9e5a;
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px #167a44, 0 1px 3px #0003;
+  transition: transform .12s ease;
+}
+.edge-clamp-trigger:hover .edge-clamp-dot,
+.edge-clamp-trigger:focus-visible .edge-clamp-dot {
+  transform: scale(1.18);
+}
+.react-flow__edge.selected .edge-clamp-dot {
+  box-shadow: 0 0 0 2px var(--accent);
 }
 .drag-ghost {
   position: fixed;

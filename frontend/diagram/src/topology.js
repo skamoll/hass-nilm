@@ -8,11 +8,27 @@ export const LOADS = new Set([
   "induction_hob", "microwave", "air_fryer", "lighting", "network_rack", "computer",
   "water_treatment", "load",
 ]);
-export const METER_TYPES = new Set(["meter_zigbee", "meter_wifi", "meter_generic", "smart_plug"]);
+export const METER_TYPES = new Set(["meter_zigbee", "meter_wifi", "meter_generic", "smart_plug", "inline_meter"]);
+export const INLINE_METER_TYPES = new Set(["inline_meter", "smart_plug"]);
 export const MULTI_INPUT_TYPES = new Set(["surge_protector", "inverter", "junction"]);
 export const SOURCE_ONLY_TYPES = new Set(["grid", "solar_panels"]);
 export const LATERAL_TYPES = new Set(["rcd", "breaker"]);
 export const COLORS = ["blue", "green", "amber", "red", "purple", "slate"];
+
+export function feedKey(parent, child) {
+  return JSON.stringify([parent, child]);
+}
+
+export function parseFeedKey(key) {
+  if (typeof key !== "string") return null;
+  try {
+    const parsed = JSON.parse(key);
+    return Array.isArray(parsed) && parsed.length === 2 &&
+      typeof parsed[0] === "string" && typeof parsed[1] === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 export function indexTopology(diagram) {
   const nodes = new Map(diagram.nodes.map(node => [node.id, node]));
@@ -28,25 +44,45 @@ export function indexTopology(diagram) {
 }
 
 export function layout(diagram, { includeCollapsed = false } = {}) {
-  const { nodes, parents, parentSets, children } = indexTopology(diagram);
-  const graph = new dagre.graphlib.Graph().setDefaultEdgeLabel(() => ({}));
-  graph.setGraph({ rankdir: "TB", nodesep: 36, ranksep: 76 });
-  const stack = diagram.nodes.filter(node => !parentSets.get(node.id).length)
-    .map(node => node.id).reverse();
-  const order = [];
-  const visited = new Set();
+  const { nodes, parentSets, children } = indexTopology(diagram);
+  const visible = new Set();
+  const stack = diagram.nodes
+    .filter(node => parentSets.get(node.id).length === 0)
+    .map(node => node.id)
+    .reverse();
   while (stack.length) {
     const id = stack.pop();
-    if (visited.has(id)) continue;
-    visited.add(id);
-    graph.setNode(id, { ...CARD });
-    order.push(id);
-    if (includeCollapsed || !nodes.get(id).collapsed) stack.push(...children.get(id).slice().reverse());
+    if (visible.has(id)) continue;
+    visible.add(id);
+    if (includeCollapsed || !nodes.get(id).collapsed) {
+      stack.push(...children.get(id).slice().reverse());
+    }
   }
+  const graph = new dagre.graphlib.Graph().setDefaultEdgeLabel(() => ({}));
+  graph.setGraph({ rankdir: "TB", nodesep: 36, ranksep: 76 });
+  for (const id of visible) graph.setNode(id, { ...CARD });
+  const visibleParents = new Map([...visible].map(id => [id, []]));
+  const indegree = new Map([...visible].map(id => [id, 0]));
   for (const { parent, child } of diagram.feeds) {
-    if (graph.hasNode(parent) && graph.hasNode(child)) graph.setEdge(parent, child);
+    if (visible.has(parent) && visible.has(child)) {
+      graph.setEdge(parent, child);
+      visibleParents.get(child).push(parent);
+      indegree.set(child, indegree.get(child) + 1);
+    }
   }
   dagre.layout(graph);
+  const ready = [...visible].filter(id => indegree.get(id) === 0);
+  const order = [];
+  for (let i = 0; i < ready.length; i++) {
+    const id = ready[i];
+    order.push(id);
+    for (const child of children.get(id)) {
+      if (!visible.has(child)) continue;
+      const next = indegree.get(child) - 1;
+      indegree.set(child, next);
+      if (next === 0) ready.push(child);
+    }
+  }
   const positions = new Map();
   const offsets = new Map();
   for (const id of order) {
@@ -54,7 +90,17 @@ export function layout(diagram, { includeCollapsed = false } = {}) {
     const point = graph.node(id);
     const x = point.x - CARD.width / 2;
     const y = point.y - CARD.height / 2;
-    const inherited = offsets.get(parents.get(id)) ?? { x: 0, y: 0 };
+    const upstream = visibleParents.get(id);
+    let inherited = { x: 0, y: 0 };
+    if (upstream.length === 1) {
+      inherited = offsets.get(upstream[0]) ?? { x: 0, y: 0 };
+    } else if (upstream.length > 1) {
+      const sum = upstream.reduce((acc, parentId) => {
+        const off = offsets.get(parentId) ?? { x: 0, y: 0 };
+        return { x: acc.x + off.x, y: acc.y + off.y };
+      }, { x: 0, y: 0 });
+      inherited = { x: sum.x / upstream.length, y: sum.y / upstream.length };
+    }
     const offset = node.free ? { x: node.x - x, y: node.y - y } : inherited;
     positions.set(id, { x: x + offset.x, y: y + offset.y });
     offsets.set(id, offset);
@@ -116,8 +162,8 @@ export function setParent(diagram, child, parent, handles = {}) {
     return {
       ...diagram,
       feeds: diagram.feeds.filter(feed => feed.child !== child),
-      meters: diagram.meters.map(meter => meter.node_id === child ?
-        { ...meter, on_feed: false } : meter),
+      meters: diagram.meters.map(meter => meter.on_feed && meter.node_id === child ?
+        { ...meter, on_feed: false, parent_id: "" } : meter),
     };
   }
   const childType = nodes.get(child)?.type;
@@ -150,19 +196,26 @@ export function setParent(diagram, child, parent, handles = {}) {
       ...diagram.feeds.filter(feed => multipleInputs || feed.child !== child),
       newFeed,
     ],
-    meters: diagram.meters,
+    meters: diagram.meters.map(meter => {
+      if (!meter.on_feed || meter.node_id !== child) return meter;
+      if (!meter.parent_id && !multipleInputs) return meter;
+      const previousParent = meter.parent_id || parentSets.get(child)[0];
+      return { ...meter, parent_id: multipleInputs ? previousParent : parent };
+    }),
   };
 }
 
 export function removeFeed(diagram, parent, child) {
   const feeds = diagram.feeds.filter(feed => feed.parent !== parent || feed.child !== child);
   if (feeds.length === diagram.feeds.length) return diagram;
-  const stillConnected = feeds.some(feed => feed.child === child);
+  const firstParent = diagram.feeds.find(feed => feed.child === child)?.parent;
   return {
     ...diagram,
     feeds,
-    meters: stillConnected ? diagram.meters :
-      diagram.meters.map(meter => meter.node_id === child ? { ...meter, on_feed: false } : meter),
+    meters: diagram.meters.map(meter =>
+      meter.on_feed && meter.node_id === child && (meter.parent_id || firstParent) === parent
+        ? { ...meter, on_feed: false, parent_id: "" }
+        : meter),
   };
 }
 
@@ -186,24 +239,39 @@ export function removeNode(diagram, id) {
   const ancestors = parentSets.get(id) ?? [];
   let next = {
     ...diagram,
-    nodes: diagram.nodes.filter(node => node.id !== id),
-    feeds: diagram.feeds.filter(feed => feed.parent !== id && feed.child !== id),
+    feeds: diagram.feeds.filter(feed => feed.child !== id),
     meters: diagram.meters.filter(meter => meter.node_id !== id),
   };
   for (const child of children.get(id)) {
+    next = removeFeed(next, id, child);
     const destinations = MULTI_INPUT_TYPES.has(nodes.get(child)?.type)
       ? ancestors
       : ancestors.slice(0, 1);
     for (const parent of destinations) next = setParent(next, child, parent);
   }
-  return next;
+  const meters = next.meters.map(meter => {
+    const original = diagram.meters.find(item => item.entity_id === meter.entity_id);
+    if (meter.on_feed || !original.on_feed) return meter;
+    const parent = parentSets.get(id)[0];
+    if (!next.feeds.some(feed => feed.child === meter.node_id && feed.parent === parent)) {
+      return meter;
+    }
+    return { ...original, ...(original.parent_id ? { parent_id: parent } : {}) };
+  });
+  return { ...next, meters, nodes: next.nodes.filter(node => node.id !== id) };
 }
 
-export function moveMeter(diagram, entity, node, onFeed) {
+export function moveMeter(diagram, entity, node, onFeed, parentId = "") {
   return {
     ...diagram,
-    meters: diagram.meters.map(meter => meter.entity_id === entity ?
-      { ...meter, node_id: node, on_feed: onFeed } : meter),
+    meters: diagram.meters.map(meter => meter.entity_id === entity ? {
+      ...meter,
+      node_id: node,
+      on_feed: onFeed,
+      parent_id: onFeed ? parentId : "",
+      ...(onFeed && (!meter.mounting || meter.mounting === "unknown" || meter.mounting === "inline")
+        ? { mounting: "clamp" } : {}),
+    } : meter),
   };
 }
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, fields
 from typing import Any
@@ -15,7 +15,9 @@ SOURCE_ONLY_TYPES = frozenset({"grid", "solar_panels"})
 PROTECTION_TYPES = frozenset({"main_switch", "surge_protector", "rcd", "breaker"})
 MULTI_INPUT_TYPES = frozenset({"surge_protector", "inverter", "junction"})
 DISTRIBUTION_TYPES = frozenset({"subpanel", "junction"})
-METER_TYPES = frozenset({"meter_zigbee", "meter_wifi", "meter_generic", "smart_plug"})
+METER_TYPES = frozenset(
+    {"meter_zigbee", "meter_wifi", "meter_generic", "smart_plug", "inline_meter"}
+)
 LOAD_TYPES = frozenset(
     {
         "ev_charger",
@@ -43,6 +45,7 @@ LOAD_TYPES = frozenset(
 NODE_TYPES = SUPPLY_TYPES | PROTECTION_TYPES | DISTRIBUTION_TYPES | METER_TYPES | LOAD_TYPES
 COLORS = frozenset({"", "blue", "green", "amber", "red", "purple", "slate"})
 TECHNOLOGIES = frozenset({"unknown", "zigbee", "wifi"})
+MOUNTINGS = frozenset({"unknown", "clamp", "inline"})
 SCHEMA_VERSION = 1
 ENTITY_ID = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 NODE_ID = re.compile(r"[A-Za-z0-9.:_/-]{1,250}")
@@ -90,6 +93,8 @@ class Meter:
     technology: str = "unknown"
     kind: str = "meter_generic"
     name: str = ""
+    parent_id: str = ""
+    mounting: str = "unknown"
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,11 +131,12 @@ class Diagram:
         seen_feeds: set[tuple[str, str]] = set()
         for feed in self.feeds:
             pair = (feed.parent, feed.child)
+            if feed.parent == feed.child:
+                raise ValueError("feed_cycle")
             if (
                 feed.parent not in nodes
                 or feed.child not in nodes
                 or pair in seen_feeds
-                or feed.parent == feed.child
                 or nodes[feed.child].type in SOURCE_ONLY_TYPES
             ):
                 raise ValueError("invalid_feed")
@@ -160,11 +166,25 @@ class Diagram:
             visit(node_id)
         entities: set[str] = set()
         for meter in self.meters:
-            if meter.node_id not in nodes or (meter.on_feed and meter.node_id not in parents):
+            if meter.node_id not in nodes:
+                raise ValueError("invalid_meter_point")
+            if meter.on_feed:
+                if meter.parent_id:
+                    if (meter.parent_id, meter.node_id) not in seen_feeds:
+                        raise ValueError("invalid_meter_point")
+                elif not parents[meter.node_id]:
+                    raise ValueError("invalid_meter_point")
+                if meter.mounting == "inline":
+                    raise ValueError("invalid_meter_type")
+            elif meter.parent_id:
                 raise ValueError("invalid_meter_point")
             if not ENTITY_ID.fullmatch(meter.entity_id) or meter.entity_id in entities:
                 raise ValueError("invalid_meter_entity")
-            if meter.technology not in TECHNOLOGIES or meter.kind not in METER_TYPES:
+            if (
+                meter.technology not in TECHNOLOGIES
+                or meter.kind not in METER_TYPES
+                or meter.mounting not in MOUNTINGS
+            ):
                 raise ValueError("invalid_meter_type")
             entities.add(meter.entity_id)
 
@@ -264,24 +284,39 @@ class DiagramAnalysis:
 
     def _other_loads(self, point: str, target: str) -> list[Node]:
         pending = [point]
+        seen: set[str] = {point}
         loads = []
-        visited: set[str] = set()
         while pending:
             node_id = pending.pop()
-            if node_id in visited:
-                continue
-            visited.add(node_id)
             node = self.nodes[node_id]
             if node_id != target and (
                 node.type in LOAD_TYPES
                 or (
-                    node.type in {"breaker", "subpanel", "smart_plug"}
+                    node.type in {"breaker", "subpanel", "smart_plug", "inline_meter"}
                     and not self.children[node_id]
                 )
             ):
                 loads.append(node)
-            pending.extend(reversed(self.children[node_id]))
+            for child in reversed(self.children[node_id]):
+                if child not in seen:
+                    seen.add(child)
+                    pending.append(child)
         return loads
+
+    def _closest_metered_ancestors(self, node_id: str) -> list[str]:
+        found: list[str] = []
+        seen: set[str] = {node_id}
+        queue: deque[str] = deque([node_id])
+        while queue:
+            current = queue.popleft()
+            if self.meters[current]:
+                found.append(current)
+                continue
+            for parent in self.parents[current]:
+                if parent not in seen:
+                    seen.add(parent)
+                    queue.append(parent)
+        return found
 
     def recommend(self, node_id: str) -> dict[str, Any]:
         """Locate the best depicted feed and describe what existing meters see."""
@@ -290,11 +325,15 @@ class DiagramAnalysis:
             raise ValueError("unknown_appliance")
         ancestry = list(self._ancestry(node_id))
         existing = []
+        seen_meters: set[str] = set()
         for point in ancestry:
             if not self.meters[point]:
                 continue
             others = self._other_loads(point, node_id)
             for meter in self.meters[point]:
+                if meter.entity_id in seen_meters:
+                    continue
+                seen_meters.add(meter.entity_id)
                 existing.append(
                     {
                         **asdict(meter),
@@ -307,7 +346,7 @@ class DiagramAnalysis:
             (
                 point
                 for point in ancestry
-                if point in self.parents
+                if self.parents[point]
                 and self.nodes[point].clamp_access != "unavailable"
                 and not self.meters[point]
             ),
@@ -315,7 +354,7 @@ class DiagramAnalysis:
         )
         if point_id is None and target.clamp_access != "unavailable" and not self.meters[node_id]:
             # A detached appliance can still have a lead, but its upstream path is unknown.
-            point_id = node_id if len(ancestry) == 1 else None
+            point_id = node_id if not self.parents[node_id] else None
         # A dedicated existing meter can verify the fingerprint without adding a clamp.
         dedicated = next(
             (
@@ -374,10 +413,10 @@ class DiagramAnalysis:
                 for p in profiles
             ):
                 reasons.append("few_cycles")
-            point = next((p for p in self._ancestry(node.id) if self.meters[p]), None)
-            if point is not None and any(
+            if any(
                 left.power_range[0] <= right.power_range[1]
                 and right.power_range[0] <= left.power_range[1]
+                for point in self._closest_metered_ancestors(node.id)
                 for other in self._other_loads(point, node.id)
                 for link in other.profiles
                 if (right := self.evidence.get(link)) is not None
