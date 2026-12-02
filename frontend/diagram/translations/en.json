@@ -1,0 +1,272 @@
+{
+  "title": "Electrical diagram",
+  "wizard": "Setup assistant",
+  "save": "Save diagram",
+  "saved": "Diagram saved",
+  "unsaved": "Unsaved changes",
+  "saving": "Saving…",
+  "loading": "Loading electrical diagram…",
+  "loadError": "Could not load the diagram.",
+  "retry": "Retry",
+  "saveError": "Could not save the diagram.",
+  "stale_revision": "Another session saved a newer diagram. Export your draft and reload this panel before merging changes.",
+  "invalid_icon": "Enter an MDI icon like mdi:flash.",
+  "invalid_node": "Each block needs a name and a valid type.",
+  "unsupported_version": "This diagram uses an unsupported format version.",
+  "invalid_diagram": "Check that the file is a valid electrical diagram.",
+  "importFailure": "Could not import the file.",
+  "imported": "Diagram imported. Save to apply it to this Home Assistant instance.",
+  "undo": "Undo",
+  "redo": "Redo",
+  "export": "Export JSON",
+  "import": "Import JSON",
+  "palette": "Block palette",
+  "search": "Search blocks",
+  "noBlocks": "No matching blocks.",
+  "hint": "Drag a block onto the canvas or click to add it. Drop it under another block to connect it.",
+  "empty": "Use the setup assistant to start from your Hass-NILM lines, or add a block from the palette.",
+  "properties": "Properties",
+  "selectBlock": "Select a block or connection to edit it.",
+  "close": "Close",
+  "name": "Name",
+  "type": "Block type",
+  "upstream": "Fed by",
+  "root": "Independent root",
+  "note": "Notes",
+  "icon": "Custom MDI icon",
+  "color": "Colour tag",
+  "none": "None",
+  "line": "Hass-NILM source line",
+  "profiles": "Linked appliance profiles",
+  "unknownLink": "Unavailable link",
+  "stateEntity": "HA state entity",
+  "addProfile": "Link a profile",
+  "free": "Free layout",
+  "collapse": "Collapse branch",
+  "expand": "Expand branch",
+  "clampAccess": "Temporary clamp access",
+  "accessUnknown": "Unverified",
+  "accessYes": "Available",
+  "accessNo": "Unavailable",
+  "fit": "Fit diagram",
+  "zoomIn": "Zoom in",
+  "zoomOut": "Zoom out",
+  "minimap": "Mini-map",
+  "canvas": "Electrical diagram canvas",
+  "delete": "Delete",
+  "deleteBlock": "Delete block",
+  "deleteFeed": "Disconnect feed",
+  "block": "Block",
+  "feed": "Incoming feed",
+  "connection": "Connection",
+  "invalidParent": "That connection would create a loop.",
+  "input": "Incoming feed port",
+  "output": "Outgoing feed port",
+  "meter": "Meter",
+  "meters": "Power meters",
+  "addMeter": "Add meter",
+  "meterName": "Meter label",
+  "entity": "HA power entity",
+  "technology": "Meter technology",
+  "unknown": "Unknown",
+  "meterKind": "Meter symbol",
+  "pin": "Attach to",
+  "moveToBlock": "Show as a standalone meter block",
+  "moveToBadge": "Move meter to another block",
+  "duplicateMeter": "This entity already has a place in the diagram.",
+  "missingEntity": "Choose or enter a power entity such as sensor.example_power.",
+  "availableMeters": "Available power entities",
+  "addSelectedMeter": "Place meter",
+  "selectMeter": "Choose a power entity",
+  "choosePoint": "Choose a block",
+  "meterBlockOption": "New meter block",
+  "running": "Running",
+  "idle": "Idle",
+  "unavailable": "Unavailable",
+  "reference": "Reference confirmation",
+  "estimate": "Temporary clamp",
+  "diagnostics": "Review fingerprints",
+  "findAdvice": "Find placement",
+  "adviceError": "Could not calculate advice.",
+  "noSuggestions": "No profiles were flagged by the available evidence.",
+  "low_confirmation": "Low reference confirmation",
+  "few_cycles": "Few cycles",
+  "overlap": "Power bands overlap at a shared meter",
+  "own_lead": "The appliance’s own feed at {name} best isolates its fingerprint.",
+  "smallest_branch": "The unmetered feed into {name} is the smallest eligible branch containing this appliance.",
+  "no_point": "The diagram has no unmetered feed suitable for this appliance.",
+  "dedicated_meter": "{name} already measures this appliance separately and can verify its fingerprint.",
+  "clampIf": "Have a qualified electrician verify access before using a clamp at this point.",
+  "existingMeters": "Existing meters that see this appliance",
+  "noKnownMeters": "There are no meters on this appliance’s mapped feed.",
+  "sharedWith": "Other mapped loads or circuits it sees ({number})",
+  "individual": "Only this appliance is mapped at this point.",
+  "from": "From {name}",
+  "cancelled": "Cancel",
+  "next": "Next",
+  "back": "Back",
+  "apply": "Apply to editor",
+  "proposal": "Start from current Hass-NILM configuration",
+  "proposalError": "Could not create a proposal from your source lines.",
+  "proposalWarnings": "Some meter relationships need review because they have competing upstream feeds or form a loop.",
+  "wizardIntro": "Review the draft and add the electrical equipment that Hass-NILM cannot infer.",
+  "step": "Step {current} of {total}",
+  "gridQuestion": "How does the grid enter your installation?",
+  "gridHelp": "Add the grid supply, main switch (ICP) and surge protection you have. Link them in their physical order.",
+  "solarQuestion": "Do you have solar panels, an inverter or a battery?",
+  "solarHelp": "Place the inverter at its connection to the installation and link the solar and battery equipment. Leave standalone equipment as a separate root.",
+  "evQuestion": "Where does your EV charger connect?",
+  "evHelp": "Add an EV charger if you have one and choose its breaker or sub-panel.",
+  "protectionQuestion": "How many RCDs and circuit breakers do you have?",
+  "protectionHelp": "Add one block for each device. Set the RCD that feeds each breaker, and give breakers their panel labels.",
+  "subpanelQuestion": "Which feeds lead to sub-panels?",
+  "subpanelHelp": "Add each sub-panel and choose its upstream breaker or connection. The breaker and sub-panel can have their own downstream blocks.",
+  "loadsQuestion": "Which appliances are on each breaker?",
+  "loadsHelp": "Check the inferred profiles and known loads. Add missing appliances and choose the breaker, sub-panel or meter providing their supply.",
+  "metersQuestion": "Which power meters are in this installation?",
+  "metersHelp": "Check the proposed meters. Attach additional sensors to blocks or incoming feeds, or create a meter block for portable equipment.",
+  "reviewQuestion": "Review your draft",
+  "reviewHelp": "Apply the draft to lay out the diagram. You can adjust it in the editor and save when ready.",
+  "gridCategory": "Grid & generation",
+  "protectionCategory": "Protection",
+  "distributionCategory": "Distribution",
+  "metersCategory": "Meters",
+  "appliancesCategory": "Appliances",
+  "blue": "Blue",
+  "green": "Green",
+  "amber": "Amber",
+  "red": "Red",
+  "purple": "Purple",
+  "slate": "Slate",
+  "count": "Blocks {nodes} · Connections {feeds} · Meters {meters}",
+  "types": {
+    "grid": [
+      "Grid",
+      "Utility supply"
+    ],
+    "solar_panels": [
+      "Solar panels",
+      "Photovoltaic array"
+    ],
+    "inverter": [
+      "Inverter",
+      "Solar or battery converter"
+    ],
+    "battery": [
+      "Battery",
+      "Energy storage"
+    ],
+    "ev_charger": [
+      "EV charger",
+      "Vehicle charging point"
+    ],
+    "main_switch": [
+      "Main switch / ICP",
+      "Main isolation or power limiter"
+    ],
+    "surge_protector": [
+      "Surge protector",
+      "Overvoltage protection"
+    ],
+    "rcd": [
+      "RCD",
+      "Residual current protection"
+    ],
+    "breaker": [
+      "Circuit breaker",
+      "Circuit overcurrent protection"
+    ],
+    "subpanel": [
+      "Sub-panel",
+      "Secondary distribution board"
+    ],
+    "meter_zigbee": [
+      "Zigbee meter",
+      "Zigbee power measurement"
+    ],
+    "meter_wifi": [
+      "Wi-Fi meter",
+      "Wi-Fi power measurement"
+    ],
+    "meter_generic": [
+      "Power meter",
+      "Meter with any transport"
+    ],
+    "smart_plug": [
+      "Smart plug",
+      "Plug-level power measurement"
+    ],
+    "hair_dryer": [
+      "Hair dryer",
+      "Handheld hair dryer"
+    ],
+    "air_conditioner": [
+      "Air conditioner",
+      "Room climate control"
+    ],
+    "washing_machine": [
+      "Washing machine",
+      "Laundry washing"
+    ],
+    "dryer": [
+      "Tumble dryer",
+      "Laundry drying"
+    ],
+    "dishwasher": [
+      "Dishwasher",
+      "Dishwashing cycles"
+    ],
+    "water_heater": [
+      "Electric water heater",
+      "Domestic hot water"
+    ],
+    "tv": [
+      "TV",
+      "Television equipment"
+    ],
+    "combi_fridge": [
+      "Fridge freezer",
+      "Combined fridge and freezer"
+    ],
+    "fridge": [
+      "Fridge",
+      "Refrigerated food storage"
+    ],
+    "freezer": [
+      "Freezer",
+      "Frozen food storage"
+    ],
+    "oven": [
+      "Oven",
+      "Conventional cooking oven"
+    ],
+    "induction_hob": [
+      "Induction hob",
+      "Induction cooking zones"
+    ],
+    "microwave": [
+      "Microwave",
+      "Microwave cooking"
+    ],
+    "air_fryer": [
+      "Air fryer",
+      "Cooking with circulated hot air"
+    ],
+    "lighting": [
+      "Lighting",
+      "Lights or a lighting group"
+    ],
+    "network_rack": [
+      "Network rack / NAS",
+      "Servers and network equipment"
+    ],
+    "water_treatment": [
+      "Water treatment",
+      "Filter, purifier or softener"
+    ],
+    "load": [
+      "Generic load",
+      "Any other electrical appliance"
+    ]
+  }
+}

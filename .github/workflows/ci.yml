@@ -46,6 +46,27 @@ jobs:
           if [ -s ha-requirements.txt ]; then python -m pip install -r ha-requirements.txt; fi
       - run: pytest -v
 
+  diagram-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/diagram
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/diagram/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Verify the committed diagram bundle
+        run: |
+          bundle=../../custom_components/hass_nilm/frontend/diagram.js
+          git ls-files --error-unmatch -- "$bundle"
+          git diff --exit-code -- "$bundle"
+
   hassfest:
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,272 @@
+{
+  "title": "Esquema eléctrico",
+  "wizard": "Asistente de instalación",
+  "save": "Guardar esquema",
+  "saved": "Esquema guardado",
+  "unsaved": "Cambios sin guardar",
+  "saving": "Guardando…",
+  "loading": "Cargando esquema eléctrico…",
+  "loadError": "No se pudo cargar el esquema.",
+  "retry": "Reintentar",
+  "saveError": "No se pudo guardar el esquema.",
+  "stale_revision": "Otra sesión guardó una versión más reciente. Exporta el borrador y vuelve a cargar el panel antes de combinar los cambios.",
+  "invalid_icon": "Introduce un icono MDI como mdi:flash.",
+  "invalid_node": "Cada bloque necesita un nombre y un tipo válido.",
+  "unsupported_version": "El esquema usa una versión de formato incompatible.",
+  "invalid_diagram": "Comprueba que el archivo contiene un esquema eléctrico válido.",
+  "importFailure": "No se pudo importar el archivo.",
+  "imported": "Esquema importado. Guarda para aplicarlo a esta instancia de Home Assistant.",
+  "undo": "Deshacer",
+  "redo": "Rehacer",
+  "export": "Exportar JSON",
+  "import": "Importar JSON",
+  "palette": "Paleta de bloques",
+  "search": "Buscar bloques",
+  "noBlocks": "No hay bloques que coincidan.",
+  "hint": "Arrastra un bloque al lienzo o púlsalo para añadirlo. Suéltalo bajo otro bloque para conectarlo.",
+  "empty": "Usa el asistente para partir de tus líneas Hass-NILM o añade un bloque desde la paleta.",
+  "properties": "Propiedades",
+  "selectBlock": "Selecciona un bloque o una conexión para editarlo.",
+  "close": "Cerrar",
+  "name": "Nombre",
+  "type": "Tipo de bloque",
+  "upstream": "Alimentado por",
+  "root": "Raíz independiente",
+  "note": "Notas",
+  "icon": "Icono MDI personalizado",
+  "color": "Etiqueta de color",
+  "none": "Ninguno",
+  "line": "Línea Hass-NILM",
+  "profiles": "Perfiles de electrodoméstico vinculados",
+  "unknownLink": "Vínculo no disponible",
+  "stateEntity": "Entidad de estado de HA",
+  "addProfile": "Vincular un perfil",
+  "free": "Posición libre",
+  "collapse": "Plegar rama",
+  "expand": "Desplegar rama",
+  "clampAccess": "Acceso para pinza temporal",
+  "accessUnknown": "Sin verificar",
+  "accessYes": "Disponible",
+  "accessNo": "No disponible",
+  "fit": "Ajustar esquema",
+  "zoomIn": "Acercar",
+  "zoomOut": "Alejar",
+  "minimap": "Minimapa",
+  "canvas": "Lienzo del esquema eléctrico",
+  "delete": "Eliminar",
+  "deleteBlock": "Eliminar bloque",
+  "deleteFeed": "Quitar conexión",
+  "block": "Bloque",
+  "feed": "Alimentación de entrada",
+  "connection": "Conexión",
+  "invalidParent": "Esa conexión crearía un ciclo.",
+  "input": "Puerto de entrada",
+  "output": "Puerto de salida",
+  "meter": "Medidor",
+  "meters": "Medidores de potencia",
+  "addMeter": "Añadir medidor",
+  "meterName": "Etiqueta del medidor",
+  "entity": "Entidad de potencia de HA",
+  "technology": "Tecnología del medidor",
+  "unknown": "Desconocida",
+  "meterKind": "Símbolo del medidor",
+  "pin": "Fijar a",
+  "moveToBlock": "Mostrar como bloque de medidor",
+  "moveToBadge": "Mover medidor a otro bloque",
+  "duplicateMeter": "Esta entidad ya ocupa un lugar en el esquema.",
+  "missingEntity": "Elige o escribe una entidad de potencia como sensor.ejemplo_potencia.",
+  "availableMeters": "Entidades de potencia disponibles",
+  "addSelectedMeter": "Colocar medidor",
+  "selectMeter": "Elige una entidad de potencia",
+  "choosePoint": "Elige un bloque",
+  "meterBlockOption": "Nuevo bloque de medidor",
+  "running": "En marcha",
+  "idle": "En reposo",
+  "unavailable": "No disponible",
+  "reference": "Confirmación de referencia",
+  "estimate": "Pinza temporal",
+  "diagnostics": "Revisar huellas",
+  "findAdvice": "Buscar ubicación",
+  "adviceError": "No se pudo calcular la recomendación.",
+  "noSuggestions": "Los datos disponibles no señalan ningún perfil.",
+  "low_confirmation": "Confirmación de referencia baja",
+  "few_cycles": "Pocos ciclos",
+  "overlap": "Rangos de potencia solapados en un medidor común",
+  "own_lead": "La alimentación propia de {name} es la que mejor aísla su huella.",
+  "smallest_branch": "La alimentación sin medidor de {name} es la rama disponible más pequeña que contiene este aparato.",
+  "no_point": "El esquema no contiene una alimentación sin medidor adecuada para este aparato.",
+  "dedicated_meter": "{name} ya mide este aparato por separado y permite comprobar su huella.",
+  "clampIf": "Pide a un electricista cualificado que compruebe el acceso antes de usar una pinza en este punto.",
+  "existingMeters": "Medidores instalados que ven este aparato",
+  "noKnownMeters": "No hay medidores en la alimentación dibujada del aparato.",
+  "sharedWith": "Otras cargas o circuitos del esquema que también ve ({number})",
+  "individual": "En ese punto solo figura este aparato.",
+  "from": "Desde {name}",
+  "cancelled": "Cancelar",
+  "next": "Siguiente",
+  "back": "Atrás",
+  "apply": "Aplicar al editor",
+  "proposal": "Partir de la configuración actual de Hass-NILM",
+  "proposalError": "No se pudo preparar una propuesta a partir de tus líneas.",
+  "proposalWarnings": "Revisa las conexiones de estos medidores. Tienen alimentaciones incompatibles o forman un ciclo.",
+  "wizardIntro": "Revisa el borrador y añade los elementos eléctricos que Hass-NILM no puede deducir.",
+  "step": "Paso {current} de {total}",
+  "gridQuestion": "¿Por dónde entra la red en la instalación?",
+  "gridHelp": "Añade la red, el interruptor general o ICP y el protector de sobretensiones que tengas. Enlázalos en su orden físico.",
+  "solarQuestion": "¿Tienes placas solares, inversor o batería?",
+  "solarHelp": "Sitúa el inversor en su punto de conexión con la instalación y enlaza las placas y la batería. Deja como raíz independiente el equipo separado.",
+  "evQuestion": "¿Dónde se conecta el cargador del coche eléctrico?",
+  "evHelp": "Añade el cargador si lo tienes y selecciona su magnetotérmico o subcuadro.",
+  "protectionQuestion": "¿Cuántos diferenciales y magnetotérmicos tienes?",
+  "protectionHelp": "Añade un bloque por elemento. Indica qué diferencial alimenta cada magnetotérmico y ponle la etiqueta del cuadro.",
+  "subpanelQuestion": "¿Qué líneas llegan a un subcuadro?",
+  "subpanelHelp": "Añade cada subcuadro y elige su magnetotérmico o conexión aguas arriba. El magnetotérmico y el subcuadro pueden alimentar otros bloques.",
+  "loadsQuestion": "¿Qué aparatos hay en cada magnetotérmico?",
+  "loadsHelp": "Comprueba los perfiles y las cargas conocidas de la propuesta. Añade los aparatos que falten y elige su magnetotérmico, subcuadro o medidor.",
+  "metersQuestion": "¿Qué medidores de potencia hay en la instalación?",
+  "metersHelp": "Comprueba los medidores propuestos. Fija otros sensores a bloques o a su alimentación, o crea un bloque de medidor para el equipo portátil.",
+  "reviewQuestion": "Revisa el borrador",
+  "reviewHelp": "Aplica el borrador para distribuir los bloques. Podrás ajustarlos en el editor y guardar cuando termines.",
+  "gridCategory": "Red y generación",
+  "protectionCategory": "Protección",
+  "distributionCategory": "Distribución",
+  "metersCategory": "Medidores",
+  "appliancesCategory": "Electrodomésticos",
+  "blue": "Azul",
+  "green": "Verde",
+  "amber": "Ámbar",
+  "red": "Rojo",
+  "purple": "Morado",
+  "slate": "Gris",
+  "count": "Bloques {nodes} · Conexiones {feeds} · Medidores {meters}",
+  "types": {
+    "grid": [
+      "Red eléctrica",
+      "Acometida de la compañía"
+    ],
+    "solar_panels": [
+      "Placas solares",
+      "Generación fotovoltaica"
+    ],
+    "inverter": [
+      "Inversor",
+      "Conversión solar o de batería"
+    ],
+    "battery": [
+      "Batería",
+      "Almacenamiento eléctrico"
+    ],
+    "ev_charger": [
+      "Cargador VE",
+      "Punto de recarga del vehículo"
+    ],
+    "main_switch": [
+      "Interruptor general / ICP",
+      "Corte general o limitador de potencia"
+    ],
+    "surge_protector": [
+      "Protector de sobretensiones",
+      "Protección contra sobretensiones"
+    ],
+    "rcd": [
+      "Diferencial",
+      "Protección contra corrientes de fuga"
+    ],
+    "breaker": [
+      "Magnetotérmico",
+      "Protección contra sobrecorriente"
+    ],
+    "subpanel": [
+      "Subcuadro",
+      "Cuadro eléctrico secundario"
+    ],
+    "meter_zigbee": [
+      "Medidor Zigbee",
+      "Medición de potencia Zigbee"
+    ],
+    "meter_wifi": [
+      "Medidor Wi-Fi",
+      "Medición de potencia Wi-Fi"
+    ],
+    "meter_generic": [
+      "Medidor de potencia",
+      "Medidor de cualquier tecnología"
+    ],
+    "smart_plug": [
+      "Enchufe inteligente",
+      "Medición de potencia en el enchufe"
+    ],
+    "hair_dryer": [
+      "Secador de pelo",
+      "Secador de mano"
+    ],
+    "air_conditioner": [
+      "Aire acondicionado",
+      "Climatización de una estancia"
+    ],
+    "washing_machine": [
+      "Lavadora",
+      "Lavado de ropa"
+    ],
+    "dryer": [
+      "Secadora",
+      "Secado de ropa"
+    ],
+    "dishwasher": [
+      "Lavavajillas",
+      "Ciclos de lavado de vajilla"
+    ],
+    "water_heater": [
+      "Termo eléctrico",
+      "Agua caliente sanitaria"
+    ],
+    "tv": [
+      "Televisor",
+      "Equipo de televisión"
+    ],
+    "combi_fridge": [
+      "Frigorífico combi",
+      "Nevera y congelador combinados"
+    ],
+    "fridge": [
+      "Nevera",
+      "Conservación de alimentos en frío"
+    ],
+    "freezer": [
+      "Congelador",
+      "Conservación de congelados"
+    ],
+    "oven": [
+      "Horno",
+      "Horno de cocina convencional"
+    ],
+    "induction_hob": [
+      "Placa de inducción",
+      "Zonas de cocción por inducción"
+    ],
+    "microwave": [
+      "Microondas",
+      "Cocción por microondas"
+    ],
+    "air_fryer": [
+      "Freidora de aire",
+      "Cocción por aire caliente"
+    ],
+    "lighting": [
+      "Alumbrado",
+      "Luces o grupo de luces"
+    ],
+    "network_rack": [
+      "Rack de red / NAS",
+      "Servidores y equipos de red"
+    ],
+    "water_treatment": [
+      "Tratamiento de agua",
+      "Filtro, purificador o descalcificador"
+    ],
+    "load": [
+      "Carga genérica",
+      "Cualquier otro aparato eléctrico"
+    ]
+  }
+}

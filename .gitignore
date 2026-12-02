@@ -10,3 +10,4 @@ dist/
 *.zip
 ha-requirements.txt
 .DS_Store
+node_modules/

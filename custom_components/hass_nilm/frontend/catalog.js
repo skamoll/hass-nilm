@@ -1,6 +1,8 @@
 const copy = {
   en: {
     title: "Appliances", search: "Search appliances", scope: "Source line",
+    diagram: "Electrical diagram", views: "Hass-NILM views",
+    diagramRetry: "The diagram editor could not be loaded. Reload the panel to try again.",
     all: "All lines", refresh: "Refresh", loading: "Loading appliances…",
     retry: "The catalog could not be loaded. Try refreshing.", empty: "No appliances match.",
     setup: "Add a source line or name a discovered pattern to see appliances here.",
@@ -15,6 +17,8 @@ const copy = {
   },
   es: {
     title: "Electrodomésticos", search: "Buscar electrodomésticos", scope: "Línea de medida",
+    diagram: "Esquema eléctrico", views: "Vistas de Hass-NILM",
+    diagramRetry: "No se pudo cargar el editor del esquema. Vuelve a cargar el panel.",
     all: "Todas las líneas", refresh: "Actualizar", loading: "Cargando electrodomésticos…",
     retry: "No se pudo cargar el catálogo. Vuelve a pulsar Actualizar.",
     empty: "No hay electrodomésticos que coincidan.",
@@ -52,11 +56,23 @@ class HassNilmCatalog extends HTMLElement {
   #lineFilter;
   #refresh;
   #narrow = false;
+  #view = "catalog";
+  #headline;
+  #tabs;
+  #catalogView;
+  #diagramView;
+  #diagram;
 
   set hass(value) {
     const changed = this.#hass?.connection !== value?.connection;
     this.#hass = value;
+    if (this.isConnected && value && !this.#list) {
+      this.#build();
+      this.#load();
+      return;
+    }
     if (this.#menu) this.#menu.hass = value;
+    if (this.#diagram && this.#view === "diagram") this.#diagram.hass = value;
     if (this.isConnected && changed && !this.#loading) this.#load();
     else this.#updateStates();
   }
@@ -67,8 +83,9 @@ class HassNilmCatalog extends HTMLElement {
   }
 
   connectedCallback() {
+    if (!this.#hass) return;
     if (!this.#list) this.#build();
-    if (this.#hass && !this.#loading) this.#load();
+    if (!this.#loading) this.#load();
   }
 
   get #locale() {
@@ -91,7 +108,17 @@ class HassNilmCatalog extends HTMLElement {
     this.#menu = element("ha-menu-button");
     this.#menu.hass = this.#hass;
     this.#menu.narrow = this.#narrow;
-    const title = element("header", {}, this.#menu, element("h1", {}, t.title));
+    this.#headline = element("h1", {}, t.title);
+    const title = element("header", {}, this.#menu, this.#headline);
+    this.#tabs = {
+      catalog: element("button", { type: "button", "aria-pressed": "true" }, t.title),
+      diagram: element("button", { type: "button", "aria-pressed": "false" }, t.diagram),
+    };
+    for (const [view, button] of Object.entries(this.#tabs)) {
+      button.addEventListener("click", () => this.#showView(view));
+    }
+    const nav = element("nav", { class: "views", "aria-label": t.views },
+      this.#tabs.catalog, this.#tabs.diagram);
     const search = element("input", {
       type: "search", placeholder: t.search, "aria-label": t.search,
     });
@@ -109,9 +136,36 @@ class HassNilmCatalog extends HTMLElement {
     this.#count = element("span", { class: "count", "aria-live": "polite" });
     const filters = element("div", { class: "filters" }, search, this.#lineFilter, this.#refresh);
     this.#list = element("div", { class: "results" });
-    this.#root.append(element("main", {}, title, filters, this.#count, this.#list));
+    this.#catalogView = element("div", {}, filters, this.#count, this.#list);
+    this.#diagramView = element("div", { hidden: "" });
+    this.#root.append(element("main", {}, title, nav, this.#catalogView, this.#diagramView));
     this.#setLineOptions();
     this.#render();
+  }
+
+  async #showView(view) {
+    this.#view = view;
+    const active = view === "diagram";
+    this.#headline.textContent = active ? this.#t.diagram : this.#t.title;
+    this.#catalogView.hidden = active;
+    this.#diagramView.hidden = !active;
+    this.#headline.closest("main").classList.toggle("diagram-view", active);
+    for (const [key, button] of Object.entries(this.#tabs)) {
+      button.setAttribute("aria-pressed", String(key === view));
+    }
+    if (!active) return;
+    try {
+      if (!this.#diagram) {
+        await import("./diagram.js");
+        if (!this.#diagram) {
+          this.#diagram = element("hass-nilm-electrical-diagram");
+          this.#diagramView.replaceChildren(this.#diagram);
+        }
+      }
+      this.#diagram.hass = this.#hass;
+    } catch {
+      this.#diagramView.replaceChildren(element("p", { role: "alert" }, this.#t.diagramRetry));
+    }
   }
 
   #setLineOptions() {

@@ -1,0 +1,19 @@
+{
+  "name": "hass-nilm-diagram",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "3.1.4",
+    "@mdi/js": "7.4.47",
+    "@xyflow/react": "12.12.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

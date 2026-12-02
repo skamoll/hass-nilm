@@ -19,6 +19,10 @@ main {
   padding: clamp(16px, 4vw, 40px);
 }
 
+main.diagram-view { width: min(1740px, 100%); }
+.views { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.views button[aria-pressed="true"] { border-color: var(--accent); background: var(--track); font-weight: 650; }
+
 header {
   display: flex;
   align-items: center;

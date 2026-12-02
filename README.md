@@ -77,6 +77,27 @@ Set **Minimum energy to show as running** (`min_running_energy_kwh`) to suppress
 
 The threshold affects live reporting. Cycle validation still uses `min_cycle_energy_kwh` and the detector's duration rules. Completed cycles keep their detected start and full energy. A run that crosses the reporting threshold can still be discarded later if it exceeds `max_duration_s`. Try the threshold on recorded data using `appliance_overrides` in the replay action.
 
+## Electrical diagram
+
+Open **Appliances → Electrical diagram** in the Home Assistant sidebar. Choose **Setup assistant** to start with a draft based on configured source lines, power meters, profiles, and known loads. Review the grid and main protection, solar equipment, EV charger, RCDs and breakers, sub-panels, appliances, and meter locations. Choose **Apply to editor** to lay out the draft and **Save diagram** to store it for this Home Assistant instance. You can reopen the assistant on an existing diagram. **Start from current Hass-NILM configuration** rebuilds the assistant draft from the current source lines.
+
+Search the palette or drag a block beneath another block to connect it. Click a block to open its properties and use **Fed by** to change its upstream connection. Drag a branch to reparent it, or enable **Free layout** to position it manually. Select a block or a connection to attach a power entity. The meter can appear as a standalone block or as a live badge on a block or feed. Meter technology inferred from the Home Assistant registry can be edited. Link multiple profiles to the same appliance when they describe one physical device, such as a fridge compressor and its defrost cycle.
+
+Use the mini-map or the canvas controls to navigate a large installation. Blocks can collapse their branches, and selected blocks or connections can be removed with Delete. Undo and redo apply to editor changes. **Export JSON** includes the installation and positions. **Import JSON** opens a draft for review before you save. The sidebar panel and its websocket API require a Home Assistant administrator.
+
+Select an appliance and choose **Find placement** to see a suggested temporary meter location, each existing meter on its upstream path, and the other mapped loads on those branches. An existing dedicated meter can verify the fingerprint directly. **Review fingerprints** flags low reference confirmation, few cycles, and overlapping power ranges behind a shared meter. The diagram represents the mapped branch connections. A qualified electrician should confirm a proposed measurement point on the actual installation.
+
+Rebuild the committed standalone editor with Node.js 24 and npm from the repository root.
+
+```sh
+cd frontend/diagram
+npm ci
+npm test
+npm run build
+```
+
+The build produces `custom_components/hass_nilm/frontend/diagram.js`, including styles and dependencies. CI checks that rebuilding yields the same file.
+
 ## Entities Created per Appliance
 
 | Platform | Entity Key | Device / State Class | Unit | Purpose |

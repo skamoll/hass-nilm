@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 from unittest.mock import Mock
+from urllib.parse import urljoin
 
 import pytest
 
@@ -119,6 +120,9 @@ async def test_new_pattern_is_asked_named_and_becomes_a_detector(
         ):
             assert response.status == 200
             assert "hass-nilm-catalog" in await response.text()
+            async with client.get(urljoin(str(response.url), "diagram.js")) as bundle:
+                assert bundle.status == 200
+                assert "hass-nilm-electrical-diagram" in await bundle.text()
 
         manager = hass.data[DOMAIN][entry.entry_id].patterns
         freezer = _cand("p70w_d16m", 70.0, 16.0, 38.0, "frío: compresor de nevera o congelador")
