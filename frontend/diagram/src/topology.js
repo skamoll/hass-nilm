@@ -256,7 +256,10 @@ export function removeNode(diagram, id) {
     if (!next.feeds.some(feed => feed.child === meter.node_id && feed.parent === parent)) {
       return meter;
     }
-    return { ...original, ...(original.parent_id ? { parent_id: parent } : {}) };
+    const firstParent = next.feeds.find(feed => feed.child === meter.node_id)?.parent;
+    return original.parent_id || firstParent !== parent
+      ? { ...original, parent_id: parent }
+      : original;
   });
   return { ...next, meters, nodes: next.nodes.filter(node => node.id !== id) };
 }
