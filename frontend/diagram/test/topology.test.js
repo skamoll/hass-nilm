@@ -90,9 +90,11 @@ test("surge_protector and inverter accept multiple inputs while ordinary nodes s
   assert.equal(withSurge.feeds.filter(item => item.child === "surge").length, 2);
   const withInv = setParent(withSurge, "inv", "rcd_fv");
   assert.equal(withInv.feeds.filter(item => item.child === "inv").length, 2);
-  const singleBreaker = setParent(withInv, "breaker", "rcd_fv");
+  const singleBreaker = setParent(withInv, "breaker", "rcd_fv", { sourceHandle: "right", targetHandle: "left" });
   assert.deepEqual(
     singleBreaker.feeds.filter(item => item.child === "breaker"),
-    [feed("rcd_fv", "breaker")],
+    [{ parent: "rcd_fv", child: "breaker", source_handle: "right", target_handle: "left" }],
   );
+  const blockedPv = setParent(singleBreaker, "pv", "inv");
+  assert.equal(blockedPv.feeds.some(item => item.child === "pv"), false);
 });

@@ -5,8 +5,8 @@ import {
 } from "@xyflow/react";
 import { Icon, meterLabel, powerLabel, TYPES } from "./presentation.jsx";
 import {
-  addNode, canConnect, CARD, descendants, dropParent, indexTopology, LOADS, moveBlock,
-  setParent, updateNode,
+  addNode, canConnect, CARD, descendants, dropParent, indexTopology, LATERAL_TYPES, LOADS,
+  moveBlock, setParent, SOURCE_ONLY_TYPES, updateNode,
 } from "./topology.js";
 
 function MeterBadge({ meter, states, number, t }) {
@@ -31,7 +31,10 @@ function Block({ data }) {
   const badgeLabel = confirmation == null ? "" : `${number.format(confirmation)}%`;
   return <div className={`electrical-block ${activeDrop ? "drop-target" : ""}`}
     data-color={node.color} data-category={TYPES[node.type][0]}>
-    <Handle type="target" position={Position.Top} aria-label={t.input} />
+    {!SOURCE_ONLY_TYPES.has(node.type) &&
+      <Handle type="target" id="top" position={Position.Top} aria-label={t.input} />}
+    {LATERAL_TYPES.has(node.type) &&
+      <Handle type="target" id="left" position={Position.Left} aria-label={t.lateralInput} title={t.lateralInput} />}
     <div className="block-main">
       <div className="block-icon"><Icon type={node.type} override={node.icon} /></div>
       <div className="block-label">
@@ -53,7 +56,14 @@ function Block({ data }) {
       {badgeLabel && <span className="state-badge" title={`${t.reference} · ${rates.map(rate =>
         `${rate.name} ${number.format(rate.value)}%`).join(", ")}`}>{badgeLabel}</span>}
     </div>
-    <Handle type="source" position={Position.Bottom} aria-label={t.output} />
+    {LATERAL_TYPES.has(node.type) &&
+      <Handle type="source" id="right" position={Position.Right} aria-label={t.lateralOutput} title={t.lateralOutput} />}
+    {node.type === "inverter" ? <>
+      <Handle type="source" id="export" position={Position.Bottom} style={{ left: "30%" }}
+        aria-label={t.inverterExport} title={t.inverterExport} />
+      <Handle type="source" id="battery" position={Position.Bottom} style={{ left: "70%" }}
+        aria-label={t.inverterBattery} title={t.inverterBattery} />
+    </> : <Handle type="source" id="bottom" position={Position.Bottom} aria-label={t.output} />}
   </div>;
 }
 
@@ -77,12 +87,30 @@ const NODE_TYPES = { electrical: Block };
 const EDGE_TYPES = { feed: FeedEdge };
 const DROP_GAP = 32;
 const HANDLE_SIZE = 12;
-const HANDLES = [
-  { type: "target", position: Position.Top, y: -HANDLE_SIZE / 2 },
-  { type: "source", position: Position.Bottom, y: CARD.height - HANDLE_SIZE / 2 },
-].map(handle => ({
-  ...handle, x: (CARD.width - HANDLE_SIZE) / 2, width: HANDLE_SIZE, height: HANDLE_SIZE,
-}));
+const CENTER_X = (CARD.width - HANDLE_SIZE) / 2;
+const CENTER_Y = (CARD.height - HANDLE_SIZE) / 2;
+
+function handlesFor(type) {
+  const handles = [];
+  if (!SOURCE_ONLY_TYPES.has(type)) {
+    handles.push({ id: "top", type: "target", position: Position.Top, x: CENTER_X, y: -HANDLE_SIZE / 2 });
+  }
+  if (LATERAL_TYPES.has(type)) {
+    handles.push(
+      { id: "left", type: "target", position: Position.Left, x: -HANDLE_SIZE / 2, y: CENTER_Y },
+      { id: "right", type: "source", position: Position.Right, x: CARD.width - HANDLE_SIZE / 2, y: CENTER_Y },
+    );
+  }
+  if (type === "inverter") {
+    handles.push(
+      { id: "export", type: "source", position: Position.Bottom, x: Math.round(CARD.width * 0.3 - HANDLE_SIZE / 2), y: CARD.height - HANDLE_SIZE / 2 },
+      { id: "battery", type: "source", position: Position.Bottom, x: Math.round(CARD.width * 0.7 - HANDLE_SIZE / 2), y: CARD.height - HANDLE_SIZE / 2 },
+    );
+  } else {
+    handles.push({ id: "bottom", type: "source", position: Position.Bottom, x: CENTER_X, y: CARD.height - HANDLE_SIZE / 2 });
+  }
+  return handles.map(handle => ({ ...handle, width: HANDLE_SIZE, height: HANDLE_SIZE }));
+}
 
 function Palette({ t, start, move, end, cancel, add }) {
   const [search, setSearch] = useState("");
@@ -160,7 +188,7 @@ export function Canvas({
     };
     return {
       id, type: "electrical", position: display,
-      width: CARD.width, height: CARD.height, measured: CARD, handles: HANDLES, ariaLabel: node.name,
+      width: CARD.width, height: CARD.height, measured: CARD, handles: handlesFor(node.type), ariaLabel: node.name,
       selected: selection?.kind === "node" && selection.id === id,
       data: {
         node, meters: metersAt(id, false), states, number, t, children: children.get(id).length,
@@ -175,13 +203,21 @@ export function Canvas({
     };
   });
   const flowEdges = diagram.feeds.filter(feed => positions.has(feed.child) && positions.has(feed.parent))
-    .map(({ parent, child }) => ({
-      id: JSON.stringify([parent, child]), source: parent, target: child, type: "feed",
-      selected: selection?.kind === "feed" && selection.id === JSON.stringify([parent, child]),
-      ariaLabel: `${nodes.get(parent).name} → ${nodes.get(child).name}`,
-      data: { meters: parents.get(child) === parent ? metersAt(child, true) : [],
-        states, number, t, select: () => choose("feed", JSON.stringify([parent, child])) },
-    }));
+    .map(feed => {
+      const { parent, child } = feed;
+      const defaultSource = nodes.get(parent)?.type === "inverter"
+        ? (nodes.get(child)?.type === "battery" ? "battery" : "export")
+        : "bottom";
+      return {
+        id: JSON.stringify([parent, child]), source: parent, target: child, type: "feed",
+        sourceHandle: feed.source_handle || defaultSource,
+        targetHandle: feed.target_handle || "top",
+        selected: selection?.kind === "feed" && selection.id === JSON.stringify([parent, child]),
+        ariaLabel: `${nodes.get(parent).name} → ${nodes.get(child).name}`,
+        data: { meters: parents.get(child) === parent ? metersAt(child, true) : [],
+          states, number, t, select: () => choose("feed", JSON.stringify([parent, child])) },
+      };
+    });
   const resetPointer = () => { setGhost(null); setSnap(""); };
   const point = event => flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
   const inside = event => {
@@ -202,12 +238,12 @@ export function Canvas({
     setGhost({ type, x: event.clientX + 10, y: event.clientY + 10 });
     setSnap(inside(event) ? dropParent(diagram, positions, point(event)) : "");
   };
-  const connect = (child, parent) => {
+  const connect = (child, parent, handles) => {
     if (!canConnect(parentSets, nodes, child, parent)) {
       setError(t.invalidParent);
       return;
     }
-    let next = setParent(diagram, child, parent);
+    let next = setParent(diagram, child, parent, handles);
     if (nodes.get(parent)?.collapsed) next = updateNode(next, parent, { collapsed: false });
     commit(next);
   };
@@ -253,7 +289,9 @@ export function Canvas({
           }
         }}
         isValidConnection={({ source, target }) => canConnect(parentSets, nodes, target, source)}
-        onConnect={({ source, target }) => connect(target, source)} proOptions={{ hideAttribution: true }}>
+        onConnect={({ source, sourceHandle, target, targetHandle }) =>
+          connect(target, source, { sourceHandle, targetHandle })}
+        proOptions={{ hideAttribution: true }}>
         <Background gap={20} size={1.4} />
         {positions.size > 0 && <MiniMap pannable zoomable ariaLabel={t.minimap} />}
       </ReactFlow>

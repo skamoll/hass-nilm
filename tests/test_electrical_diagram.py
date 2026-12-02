@@ -92,7 +92,7 @@ def house() -> Diagram:
         Feed("surge", "solar_board"),
         Feed("solar_board", "trydan"),
         Feed("solar_board", "inverter"),
-        Feed("inverter", "pv"),
+        Feed("pv", "inverter"),
         Feed("inverter", "battery"),
         Feed("p07", "garage"),
         *(Feed("id1", breaker) for breaker in id1),
@@ -150,7 +150,7 @@ def test_graph_rejects_bad_feeds_and_meters(house):
     with pytest.raises(ValueError, match="duplicate_node"):
         replace(house, nodes=(*house.nodes, house.nodes[0]))
     with pytest.raises(ValueError, match="feed_cycle"):
-        replace(house, feeds=(*house.feeds, Feed("p04", "grid")))
+        replace(house, feeds=(*house.feeds, Feed("p04", "surge")))
     with pytest.raises(ValueError, match="invalid_feed"):
         replace(house, feeds=(*house.feeds, Feed("id2", "p04")))
     with pytest.raises(ValueError, match="invalid_feed"):
@@ -335,4 +335,9 @@ def test_surge_protector_and_inverter_allow_multiple_inputs():
                 Node("c", "breaker", "C"),
             ),
             feeds=(Feed("a", "c"), Feed("b", "c")),
+        )
+    with pytest.raises(ValueError, match="invalid_feed"):
+        Diagram(
+            nodes=(Node("inv", "inverter", "Inv"), Node("pv", "solar_panels", "Placas")),
+            feeds=(Feed("inv", "pv"),),
         )

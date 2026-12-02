@@ -5,11 +5,13 @@ export const CARD = { width: 202, height: 108 };
 export const LOADS = new Set([
   "ev_charger", "hair_dryer", "air_conditioner", "washing_machine", "dryer",
   "dishwasher", "water_heater", "tv", "combi_fridge", "fridge", "freezer", "oven",
-  "induction_hob", "microwave", "air_fryer", "lighting", "network_rack",
+  "induction_hob", "microwave", "air_fryer", "lighting", "network_rack", "computer",
   "water_treatment", "load",
 ]);
 export const METER_TYPES = new Set(["meter_zigbee", "meter_wifi", "meter_generic", "smart_plug"]);
 export const MULTI_INPUT_TYPES = new Set(["surge_protector", "inverter"]);
+export const SOURCE_ONLY_TYPES = new Set(["grid", "solar_panels"]);
+export const LATERAL_TYPES = new Set(["rcd", "breaker"]);
 export const COLORS = ["blue", "green", "amber", "red", "purple", "slate"];
 
 export function indexTopology(diagram) {
@@ -102,11 +104,12 @@ export function validParent(parentSets, child, parent) {
 
 export function canConnect(parentSets, nodes, child, parent) {
   const existing = parentSets.get(child) ?? [];
-  return validParent(parentSets, child, parent) &&
-    (MULTI_INPUT_TYPES.has(nodes.get(child)?.type) || !existing.length || existing.includes(parent));
+  const childType = nodes.get(child)?.type;
+  return !SOURCE_ONLY_TYPES.has(childType) && validParent(parentSets, child, parent) &&
+    (MULTI_INPUT_TYPES.has(childType) || !existing.length || existing.includes(parent));
 }
 
-export function setParent(diagram, child, parent) {
+export function setParent(diagram, child, parent, handles = {}) {
   const { nodes, parentSets } = indexTopology(diagram);
   if (!parent) {
     if (!parentSets.get(child)?.length) return diagram;
@@ -117,15 +120,35 @@ export function setParent(diagram, child, parent) {
         { ...meter, on_feed: false } : meter),
     };
   }
-  if (!validParent(parentSets, child, parent) || parentSets.get(child)?.includes(parent)) {
+  const childType = nodes.get(child)?.type;
+  if (SOURCE_ONLY_TYPES.has(childType) || !validParent(parentSets, child, parent)) {
     return diagram;
   }
-  const multipleInputs = MULTI_INPUT_TYPES.has(nodes.get(child)?.type);
+  const sourceHandle = handles.sourceHandle ?? "";
+  const targetHandle = handles.targetHandle ?? "";
+  if (parentSets.get(child)?.includes(parent)) {
+    if (!sourceHandle && !targetHandle) return diagram;
+    return {
+      ...diagram,
+      feeds: diagram.feeds.map(feed =>
+        feed.parent === parent && feed.child === child
+          ? { ...feed, source_handle: sourceHandle, target_handle: targetHandle }
+          : feed,
+      ),
+    };
+  }
+  const multipleInputs = MULTI_INPUT_TYPES.has(childType);
+  const newFeed = {
+    parent,
+    child,
+    ...(sourceHandle ? { source_handle: sourceHandle } : {}),
+    ...(targetHandle ? { target_handle: targetHandle } : {}),
+  };
   return {
     ...diagram,
     feeds: [
       ...diagram.feeds.filter(feed => multipleInputs || feed.child !== child),
-      { parent, child },
+      newFeed,
     ],
     meters: diagram.meters,
   };

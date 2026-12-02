@@ -58,6 +58,10 @@
   "zoomOut": "Zoom out",
   "minimap": "Mini-map",
   "canvas": "Electrical diagram canvas",
+  "inverterExport": "Export output",
+  "inverterBattery": "Battery output",
+  "lateralInput": "Side input (parallel)",
+  "lateralOutput": "Side output (parallel)",
   "delete": "Delete",
   "deleteBlock": "Delete block",
   "deleteFeed": "Disconnect feed",
@@ -270,6 +274,10 @@
     "network_rack": [
       "Network rack / NAS",
       "Servers and network equipment"
+    ],
+    "computer": [
+      "Computer / server",
+      "PC, workstation or server"
     ],
     "water_treatment": [
       "Water treatment",

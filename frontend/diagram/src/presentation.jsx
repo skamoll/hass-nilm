@@ -1,9 +1,9 @@
 import {
-  mdiAirConditioner, mdiBattery, mdiDishwasher, mdiElectricSwitch, mdiElectricSwitchClosed,
-  mdiEvStation, mdiFan, mdiFlash, mdiFridge, mdiFridgeOutline, mdiFridgeTop, mdiFuse,
-  mdiHairDryer, mdiLightbulb, mdiMeterElectric, mdiMicrowave, mdiNas, mdiPowerPlug,
-  mdiShieldCheck, mdiSolarPanel, mdiSolarPowerVariant, mdiSourceBranch, mdiStove, mdiTelevision,
-  mdiTransmissionTower, mdiTumbleDryer, mdiWashingMachine, mdiWaterBoiler,
+  mdiAirConditioner, mdiBattery, mdiDesktopTowerMonitor, mdiDishwasher, mdiElectricSwitch,
+  mdiElectricSwitchClosed, mdiEvStation, mdiFan, mdiFlash, mdiFridge, mdiFridgeOutline,
+  mdiFridgeTop, mdiFuse, mdiHairDryer, mdiLightbulb, mdiMeterElectric, mdiMicrowave, mdiNas,
+  mdiPowerPlug, mdiShieldCheck, mdiSolarPanel, mdiSolarPowerVariant, mdiSourceBranch, mdiStove,
+  mdiTelevision, mdiTransmissionTower, mdiTumbleDryer, mdiWashingMachine, mdiWaterBoiler,
   mdiWaterCheck, mdiWifi, mdiZigbee,
 } from "@mdi/js";
 import en from "../translations/en.json";
@@ -41,6 +41,7 @@ export const TYPES = {
   air_fryer: ["appliancesCategory", mdiFan],
   lighting: ["appliancesCategory", mdiLightbulb],
   network_rack: ["appliancesCategory", mdiNas],
+  computer: ["appliancesCategory", mdiDesktopTowerMonitor],
   water_treatment: ["appliancesCategory", mdiWaterCheck],
   load: ["appliancesCategory", mdiFlash],
 };

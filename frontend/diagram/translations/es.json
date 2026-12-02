@@ -58,6 +58,10 @@
   "zoomOut": "Alejar",
   "minimap": "Minimapa",
   "canvas": "Lienzo del esquema eléctrico",
+  "inverterExport": "Salida de vertido",
+  "inverterBattery": "Salida de batería",
+  "lateralInput": "Entrada lateral (paralelo)",
+  "lateralOutput": "Salida lateral (paralelo)",
   "delete": "Eliminar",
   "deleteBlock": "Eliminar bloque",
   "deleteFeed": "Quitar conexión",
@@ -270,6 +274,10 @@
     "network_rack": [
       "Rack de red / NAS",
       "Servidores y equipos de red"
+    ],
+    "computer": [
+      "Ordenador / servidor",
+      "PC, estación de trabajo o servidor"
     ],
     "water_treatment": [
       "Tratamiento de agua",

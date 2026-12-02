@@ -1,13 +1,16 @@
 import { Icon, interpolate, meterLabel, TYPES } from "./presentation.jsx";
 import { Field, MeterList, TextField } from "./Meters.jsx";
 import {
-  COLORS, indexTopology, LOADS, MULTI_INPUT_TYPES, removeFeed, removeNode, setParent, updateNode,
-  validParent,
+  COLORS, indexTopology, LOADS, MULTI_INPUT_TYPES, removeFeed, removeNode, setParent,
+  SOURCE_ONLY_TYPES, updateNode, validParent,
 } from "./topology.js";
 
 export function ParentPicker({ diagram, node, t, commit }) {
   const { nodes, parentSets } = indexTopology(diagram);
   const upstream = parentSets.get(node.id) ?? [];
+  if (SOURCE_ONLY_TYPES.has(node.type)) {
+    return null;
+  }
   if (MULTI_INPUT_TYPES.has(node.type)) {
     return <Field label={t.inputs}>
       <ul className="feed-parents">

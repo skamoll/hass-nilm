@@ -11,6 +11,7 @@ from typing import Any
 from .self_check import MIN_CHECKED_CYCLES, MIN_CONFIRMATION_PCT
 
 SUPPLY_TYPES = frozenset({"grid", "solar_panels", "inverter", "battery"})
+SOURCE_ONLY_TYPES = frozenset({"grid", "solar_panels"})
 PROTECTION_TYPES = frozenset({"main_switch", "surge_protector", "rcd", "breaker"})
 MULTI_INPUT_TYPES = frozenset({"surge_protector", "inverter"})
 DISTRIBUTION_TYPES = frozenset({"subpanel", "junction"})
@@ -34,6 +35,7 @@ LOAD_TYPES = frozenset(
         "air_fryer",
         "lighting",
         "network_rack",
+        "computer",
         "water_treatment",
         "load",
     }
@@ -75,6 +77,8 @@ class Node:
 class Feed:
     parent: str
     child: str
+    source_handle: str = ""
+    target_handle: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +130,7 @@ class Diagram:
                 or feed.child not in nodes
                 or pair in seen_feeds
                 or feed.parent == feed.child
+                or nodes[feed.child].type in SOURCE_ONLY_TYPES
             ):
                 raise ValueError("invalid_feed")
             seen_feeds.add(pair)
