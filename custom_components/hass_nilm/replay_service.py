@@ -20,7 +20,13 @@ from .const import (
     CONF_SUBMETER_ENTITIES,
     DOMAIN,
 )
-from .coordinator import build_line_config, dict_to_appliance_profile, state_to_watts
+from .coordinator import (
+    build_line_config,
+    compute_reactive_var,
+    dict_to_appliance_profile,
+    infer_apparent_entity,
+    state_to_watts,
+)
 from .engine import ApplianceProfile, ReplayReport, known_load_power, parse_known_loads, replay_line
 
 WARM_UP = timedelta(hours=1)
@@ -161,7 +167,44 @@ async def async_replay_history[ResultT](
         subs.update(_known_load_series(hass, merged, load_from, end))
         read_reference = _reference_series if check_coverage else _power_series
         ref = read_reference(hass, reference, load_from, end) if reference else None
-        report = replay_line(config, profiles, parent, subs, start=start, end=end, reference=ref)
+        up_series = (
+            [(t, v) for t, v in ref if v is not None]
+            if ref and reference != merged[CONF_PARENT_POWER_ENTITY]
+            else None
+        )
+        q_series: Series | None = None
+        for base_eid, p_series in (
+            (merged[CONF_PARENT_POWER_ENTITY], parent),
+            (reference, up_series or []),
+        ):
+            app_eid = infer_apparent_entity(base_eid)
+            if app_eid and hass.states.get(app_eid) is not None and p_series:
+                s_series = _power_series(hass, app_eid, load_from, end)
+                if s_series:
+                    from bisect import bisect_right
+
+                    p_times = [t for t, _ in p_series]
+                    q_pts: Series = []
+                    for ts_s, s_val in s_series:
+                        idx = bisect_right(p_times, ts_s) - 1
+                        if idx >= 0:
+                            qv = compute_reactive_var(p_series[idx][1], s_val)
+                            if qv is not None:
+                                q_pts.append((ts_s, qv))
+                    if q_pts:
+                        q_series = q_pts
+                        break
+        report = replay_line(
+            config,
+            profiles,
+            parent,
+            subs,
+            start=start,
+            end=end,
+            reference=ref,
+            reactive=q_series,
+            upstream=up_series,
+        )
         return summarize(report, profiles)
 
     return await get_instance(hass).async_add_executor_job(job)

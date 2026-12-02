@@ -19,11 +19,15 @@ from .const import (
     CONF_APPLIANCES,
     CONF_DEDICATED_METER,
     CONF_KNOWN_LOADS,
+    CONF_KNOWN_LOADS_JSON,
     CONF_LINE_NAME,
     CONF_MAX_POWER_W,
     CONF_MIN_POWER_W,
     CONF_PARENT_POWER_ENTITY,
+    CONF_SKEW_HOLD_S,
     CONF_SUBMETER_ENTITIES,
+    CONF_UPSTREAM_POWER_ENTITY,
+    DEFAULT_SKEW_HOLD_S,
     DOMAIN,
 )
 from .engine.electrical import (
@@ -214,10 +218,69 @@ def _sources(
 
 @callback
 def register_diagram_commands(hass: HomeAssistant) -> None:
-    """Register a shared store and the panel's four endpoints."""
+    """Register a shared store and the panel's endpoints."""
     hass.data[_STORE_KEY] = DiagramStore(hass)
-    for handler in (websocket_get, websocket_save, websocket_propose, websocket_recommend):
+    for handler in (
+        websocket_get,
+        websocket_save,
+        websocket_propose,
+        websocket_recommend,
+        websocket_sync_lines,
+    ):
         websocket_api.async_register_command(hass, handler)
+
+
+async def async_sync_lines_from_diagram(
+    hass: HomeAssistant, diagram: Diagram | None = None
+) -> dict[str, Any]:
+    """Update Hass-NILM lines with sub-meters, known loads and upstream meter from the diagram."""
+    if diagram is None:
+        diagram, _ = await hass.data[_STORE_KEY].async_get()
+    analysis = DiagramAnalysis(diagram)
+    updated: list[dict[str, Any]] = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        merged = {**entry.data, **entry.options}
+        parent_meter = merged.get(CONF_PARENT_POWER_ENTITY)
+        if not parent_meter:
+            continue
+        dedicated = {
+            str(raw[CONF_APPLIANCE_ID])
+            for raw in merged.get(CONF_APPLIANCES, [])
+            if raw.get(CONF_DEDICATED_METER)
+        }
+        derived = analysis.derive_line_inputs(
+            entry.entry_id, str(parent_meter), dedicated_appliances=dedicated
+        )
+        if derived is None:
+            continue
+        # Never empty a line from an incomplete diagram: keep what is configured when the
+        # diagram yields no sub-meters or no known loads (e.g. lights without wattage notes).
+        new_subs = derived["submeter_entities"] or list(merged.get(CONF_SUBMETER_ENTITIES) or [])
+        new_known = derived["known_loads"] or merged.get(CONF_KNOWN_LOADS) or []
+        new_up = derived["upstream_power_entity"] or ""
+        new_options = {
+            **entry.options,
+            CONF_SUBMETER_ENTITIES: new_subs,
+            CONF_KNOWN_LOADS: new_known,
+            CONF_KNOWN_LOADS_JSON: ""
+            if derived["known_loads"]
+            else merged.get(CONF_KNOWN_LOADS_JSON, ""),
+            CONF_UPSTREAM_POWER_ENTITY: new_up,
+        }
+        if (new_subs or new_known) and float(merged.get(CONF_SKEW_HOLD_S, 0.0)) <= 0.0:
+            new_options[CONF_SKEW_HOLD_S] = DEFAULT_SKEW_HOLD_S
+        if new_options != entry.options:
+            hass.config_entries.async_update_entry(entry, options=new_options)
+        updated.append(
+            {
+                "config_entry_id": entry.entry_id,
+                "line": entry.title,
+                "submeter_entities": new_subs,
+                "known_loads": new_known,
+                "upstream_power_entity": new_up or None,
+            }
+        )
+    return {"updated_lines": updated}
 
 
 @websocket_api.websocket_command({"type": f"{DOMAIN}/diagram/get"})
@@ -261,6 +324,26 @@ async def websocket_save(
                 raise ValueError("missing_revision")
             revision = await hass.data[_STORE_KEY].async_save(diagram, message["revision"])
             result = {"revision": revision}
+    except ValueError as err:
+        connection.send_error(message["id"], "invalid_diagram", str(err))
+    else:
+        connection.send_result(message["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/diagram/sync_lines",
+        vol.Optional("diagram"): dict,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_sync_lines(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, message: dict[str, Any]
+) -> None:
+    try:
+        diagram = Diagram.from_dict(message["diagram"]) if "diagram" in message else None
+        result = await async_sync_lines_from_diagram(hass, diagram)
     except ValueError as err:
         connection.send_error(message["id"], "invalid_diagram", str(err))
     else:

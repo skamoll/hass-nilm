@@ -39,6 +39,11 @@ class LineSample:
     current_a: float | None = None
     # Local calendar day for the daily energy balance (defaults to timestamp.date()).
     day: date | None = None
+    # Optional reactive power (var) from parent or fast upstream RCD meter for disambiguation.
+    reactive_power_var: float | None = None
+    # Optional fast upstream RCD meter reading (1 s Shelly EM Gen3) for edge-time anchoring.
+    upstream_power_w: float | None = None
+    upstream_timestamp: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +57,7 @@ class SourceLineConfig:
     median_window: int = 3
     baseline_floor_w: float = 0.0
     max_integration_gap_s: float = 900.0
+    auto_calibrate_submeters: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +115,8 @@ class ApplianceProfile:
     phases: tuple[PhaseSpec, ...] = ()
     programs: tuple[ProgramFingerprint, ...] = ()
     min_running_energy_kwh: float = 0.0
+    reactive_mode: str = ""
+    compressor_decay: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,3 +174,4 @@ class LineFrame:
     energy_submeters_today_kwh: float = 0.0
     energy_imbalance_today_kwh: float = 0.0
     energy_closure_pct: float | None = None
+    submeter_scale: float = 1.0

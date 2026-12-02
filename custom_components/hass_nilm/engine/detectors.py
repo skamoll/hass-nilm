@@ -94,6 +94,7 @@ class BaseApplianceDetector:
             profile.min_on_s if profile.dedicated_meter else max(profile.min_on_s, line_skew_hold_s)
         )
         self._recent: deque[tuple[datetime, float]] = deque(maxlen=64)
+        self._recent_q: deque[tuple[datetime, float]] = deque(maxlen=64)
         self.total_energy_kwh: float = 0.0
         self.current_cycle_energy_kwh: float = 0.0
         self.last_cycle: CompletedCycle | None = None
@@ -113,6 +114,7 @@ class BaseApplianceDetector:
             value = getattr(self, field)
             state[field] = value.isoformat() if value is not None else None
         state["recent"] = [[ts.isoformat(), watts] for ts, watts in self._recent]
+        state["recent_q"] = [[ts.isoformat(), q] for ts, q in self._recent_q]
         cycle = self.last_cycle
         state["last_cycle"] = (
             {
@@ -136,6 +138,10 @@ class BaseApplianceDetector:
             ((datetime.fromisoformat(ts), float(watts)) for ts, watts in state["recent"]),
             maxlen=self._recent.maxlen,
         )
+        recent_q = deque(
+            ((datetime.fromisoformat(ts), float(q)) for ts, q in state.get("recent_q", ())),
+            maxlen=self._recent_q.maxlen,
+        )
         cycle = state["last_cycle"]
         last_cycle = (
             CompletedCycle(
@@ -153,6 +159,7 @@ class BaseApplianceDetector:
         for field, value in values.items():
             setattr(self, field, value)
         self._recent = recent
+        self._recent_q = recent_q
         self.last_cycle = last_cycle
         self.restore_total_energy(total_energy)
 
@@ -198,7 +205,25 @@ class BaseApplianceDetector:
         self._recent.append((ts, power_w))
         return min_w, max_w
 
-    def step(self, ts: datetime, residual_w: float, *, max_gap_s: float) -> DetectorStepOutput:
+    def _push_recent_q(self, ts: datetime, reactive_var: float | None) -> float | None:
+        """Record reactive power (var) in ramp window and return baseline min var before ts."""
+        if reactive_var is None:
+            return min((q for _, q in self._recent_q), default=None)
+        cutoff = ts.timestamp() - _RAMP_WINDOW_SECONDS
+        while len(self._recent_q) >= 2 and self._recent_q[1][0].timestamp() <= cutoff:
+            self._recent_q.popleft()
+        base_q = min((q for _, q in self._recent_q), default=reactive_var)
+        self._recent_q.append((ts, max(0.0, float(reactive_var))))
+        return base_q
+
+    def step(
+        self,
+        ts: datetime,
+        residual_w: float,
+        *,
+        max_gap_s: float,
+        reactive_var: float | None = None,
+    ) -> DetectorStepOutput:
         """Advance detector state by one residual sample."""
         raise NotImplementedError
 
@@ -247,6 +272,8 @@ class StepDetector(BaseApplianceDetector):
         self._high_first: datetime | None = None
         self._high_last: datetime | None = None
         self._high_peak_w: float = 0.0
+        self._saw_inrush: bool = False
+        self._initial_settled_w: float = 0.0
 
     def _track_rest(self, ts: datetime, residual_w: float) -> None:
         """Remember the last level the line held for _REST_HOLD_S and spikes since leaving it."""
@@ -311,8 +338,16 @@ class StepDetector(BaseApplianceDetector):
                 return True
         return False
 
-    def step(self, ts: datetime, residual_w: float, *, max_gap_s: float) -> DetectorStepOutput:
+    def step(
+        self,
+        ts: datetime,
+        residual_w: float,
+        *,
+        max_gap_s: float,
+        reactive_var: float | None = None,
+    ) -> DetectorStepOutput:
         min_recent_w, max_recent_w = self._push_recent(ts, residual_w)
+        base_q = self._push_recent_q(ts, reactive_var)
         p = self.profile
         rest_w = self._spike_rest_w(ts, residual_w)
         self._track_rest(ts, residual_w)
@@ -322,6 +357,16 @@ class StepDetector(BaseApplianceDetector):
             # sparse samples the ramp window can be left holding only the spike.
             base_w = min_recent_w if rest_w is None else min(min_recent_w, rest_w)
             matched, latched_w = self._matches_on_edge(residual_w, base_w)
+            if matched and p.reactive_mode and reactive_var is not None and base_q is not None:
+                delta_q = max(0.0, float(reactive_var) - base_q)
+                step_p = max(1.0, residual_w - base_w)
+                if (
+                    p.reactive_mode == "resistive"
+                    and delta_q > max(40.0, 0.28 * step_p)
+                    or p.reactive_mode == "reactive"
+                    and delta_q < max(25.0, 0.16 * step_p)
+                ):
+                    matched = False
             if matched:
                 self._start_ts = ts
                 self._latched_w = latched_w
@@ -330,6 +375,8 @@ class StepDetector(BaseApplianceDetector):
                 self._pending_prev_ts = ts
                 self._pending_prev_w = latched_w
                 self._pending_kwh = 0.0
+                self._saw_inrush = rest_w is not None
+                self._initial_settled_w = latched_w
                 if self._confirm_hold_s <= 0.0:
                     self._state = "running"
                     self.current_cycle_energy_kwh = 0.0
@@ -381,6 +428,7 @@ class StepDetector(BaseApplianceDetector):
                     and p.min_power_w <= settled_w <= p.max_power_w
                 ):
                     self._latched_w = settled_w
+                self._initial_settled_w = self._latched_w
                 if not self._defer_energy:
                     self.total_energy_kwh += self._pending_kwh
                 self.current_cycle_energy_kwh = self._pending_kwh
@@ -404,6 +452,18 @@ class StepDetector(BaseApplianceDetector):
             self._start_ts = None
             self.current_cycle_energy_kwh = 0.0
             self._last_clamped_w = 0.0  # no trapezoid tail leaks into the total
+            return DetectorStepOutput(is_running=False, phase="off", raw_power_w=0.0)
+        if (
+            p.compressor_decay
+            and not self._saw_inrush
+            and (ts - self._start_ts).total_seconds() >= 900.0
+            and self._latched_w >= self._initial_settled_w - 2.0
+        ):
+            # Flat non-decaying load without an inrush spike (e.g. a steady lamp): abort run.
+            self._state = "off"
+            self._start_ts = None
+            self.current_cycle_energy_kwh = 0.0
+            self._last_clamped_w = 0.0
             return DetectorStepOutput(is_running=False, phase="off", raw_power_w=0.0)
         off_now = self._matches_off_condition(ts, residual_w, max_recent_w)
         timed_out = (ts - self._start_ts).total_seconds() >= p.max_on_s
@@ -536,9 +596,16 @@ class CyclingDetector(BaseApplianceDetector):
         super().restore_runtime_state(state)
         self._pulse.restore_runtime_state(state["pulse"])
 
-    def step(self, ts: datetime, residual_w: float, *, max_gap_s: float) -> DetectorStepOutput:
+    def step(
+        self,
+        ts: datetime,
+        residual_w: float,
+        *,
+        max_gap_s: float,
+        reactive_var: float | None = None,
+    ) -> DetectorStepOutput:
         p = self.profile
-        sub = self._pulse.step(ts, residual_w, max_gap_s=max_gap_s)
+        sub = self._pulse.step(ts, residual_w, max_gap_s=max_gap_s, reactive_var=reactive_var)
         if sub.provisional_energy_commit_kwh > 0.0:
             self.total_energy_kwh += sub.provisional_energy_commit_kwh
             self.current_cycle_energy_kwh += sub.provisional_energy_commit_kwh
@@ -779,9 +846,17 @@ class MultiphaseDetector(BaseApplianceDetector):
             self._high_since_ts = None
             self._in_high_block = False
 
-    def step(self, ts: datetime, residual_w: float, *, max_gap_s: float) -> DetectorStepOutput:
+    def step(
+        self,
+        ts: datetime,
+        residual_w: float,
+        *,
+        max_gap_s: float,
+        reactive_var: float | None = None,
+    ) -> DetectorStepOutput:
         p = self.profile
         self._push_recent(ts, residual_w)
+        self._push_recent_q(ts, reactive_var)
         activation_w = max(p.idle_threshold_w, p.min_power_w)
 
         if self._state == "off":

@@ -189,6 +189,34 @@ def _register_services(hass: HomeAssistant) -> None:
         entry = _resolve_entry(hass, call)
         return await hass.data[DOMAIN][entry.entry_id].self_check.async_run()
 
+    async def handle_sync_from_diagram(call: ServiceCall) -> dict[str, Any]:
+        await _async_ensure_admin(hass, call)
+        from .diagram import _STORE_KEY, Diagram, async_sync_lines_from_diagram
+
+        raw_diagram = call.data.get("diagram")
+        if raw_diagram is not None:
+            diagram = Diagram.from_dict(raw_diagram)
+            if call.data.get("save_diagram", True) and _STORE_KEY in hass.data:
+                _, rev = await hass.data[_STORE_KEY].async_get()
+                await hass.data[_STORE_KEY].async_save(diagram, rev)
+        else:
+            diagram = None
+        return await async_sync_lines_from_diagram(hass, diagram)
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "sync_from_diagram",
+        handle_sync_from_diagram,
+        vol.Schema(
+            {
+                vol.Optional("diagram"): dict,
+                vol.Optional("save_diagram", default=True): cv.boolean,
+            }
+        ),
+        supports_response=SupportsResponse.ONLY,
+    )
+
     async_register_admin_service(
         hass,
         DOMAIN,

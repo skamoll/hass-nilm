@@ -47,6 +47,7 @@ SCHEMA_VERSION = 1
 ENTITY_ID = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 NODE_ID = re.compile(r"[A-Za-z0-9.:_/-]{1,250}")
 PLACEMENT_VALUES = frozenset({"unknown", "available", "unavailable"})
+_NOTE_WATTS_RE = re.compile(r"(?:^|[+~≈\s])(\d+(?:[.,]\d+)?)\s*W\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -386,3 +387,100 @@ class DiagramAnalysis:
             if reasons:
                 suggestions.append({**self.recommend(node.id), "triggers": reasons})
         return suggestions
+
+    def derive_line_inputs(
+        self,
+        line_id: str,
+        parent_meter_entity: str,
+        *,
+        dedicated_appliances: set[str] | None = None,
+    ) -> dict[str, Any] | None:
+        """Compute minimum-cut sub-meters, HA known loads and fast upstream meter for a line."""
+        dedicated = dedicated_appliances or set()
+        root_id = next(
+            (
+                m.node_id
+                for m in self.meters.values()
+                for item in m
+                if item.entity_id == parent_meter_entity
+            ),
+            None,
+        )
+        if root_id is None:
+            root_id = next(
+                (
+                    n.id
+                    for n in self.nodes.values()
+                    if n.line_id == line_id and n.type not in LOAD_TYPES
+                ),
+                None,
+            )
+        if root_id is None:
+            return None
+
+        submeters: list[str] = []
+        known_loads: list[dict[str, Any]] = []
+        seen_subs: set[str] = set()
+        seen_known: set[str] = set()
+        visited: set[str] = {root_id}
+        queue: list[str] = list(self.children[root_id])
+
+        while queue:
+            nid = queue.pop(0)
+            if nid in visited:
+                continue
+            visited.add(nid)
+            node = self.nodes[nid]
+            # Do not subtract a verification clamp placed on an appliance this line disaggregates
+            disaggregated_here = any(
+                link.line_id == line_id and link.appliance_id not in dedicated
+                for link in node.profiles
+            )
+            real_meters = [
+                m.entity_id
+                for m in self.meters[nid]
+                if m.entity_id != parent_meter_entity and not m.entity_id.endswith("_inferido")
+            ]
+            if real_meters and not disaggregated_here:
+                for eid in real_meters:
+                    if eid not in seen_subs:
+                        seen_subs.add(eid)
+                        submeters.append(eid)
+                # Stop descending: this sub-meter already accounts for its entire branch.
+                continue
+
+            if node.type in LOAD_TYPES and node.state_entity and not disaggregated_here:
+                match = _NOTE_WATTS_RE.search(node.notes)
+                if match:
+                    watts = float(match.group(1).replace(",", "."))
+                    if watts > 0.0 and node.state_entity not in seen_known:
+                        seen_known.add(node.state_entity)
+                        known_loads.append({"entity_id": node.state_entity, "power_w": watts})
+
+            queue.extend(self.children[nid])
+
+        upstream_entity: str | None = None
+        for anc_id in self._ancestry(root_id):
+            if anc_id == root_id:
+                continue
+            anc_node = self.nodes[anc_id]
+            if anc_node.type in {"grid", "meter_generic"}:
+                continue
+            cand = next(
+                (
+                    m.entity_id
+                    for m in self.meters[anc_id]
+                    if m.entity_id != parent_meter_entity and not m.entity_id.endswith("_inferido")
+                ),
+                None,
+            )
+            if cand is not None:
+                upstream_entity = cand
+                break
+
+        return {
+            "node_id": root_id,
+            "submeter_entities": submeters,
+            "known_loads": known_loads,
+            "upstream_power_entity": upstream_entity,
+        }

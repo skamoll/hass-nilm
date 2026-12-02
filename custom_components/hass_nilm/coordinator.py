@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -22,7 +23,9 @@ from .const import (
     CONF_APPLIANCE_NAME,
     CONF_APPLIANCES,
     CONF_ARCHETYPE,
+    CONF_AUTO_CALIBRATE_SUBMETERS,
     CONF_BASELINE_FLOOR_W,
+    CONF_COMPRESSOR_DECAY,
     CONF_DEDICATED_METER,
     CONF_EDGE_TOLERANCE_W,
     CONF_END_IDLE_HOLD_S,
@@ -50,9 +53,12 @@ from .const import (
     CONF_PRIORITY,
     CONF_PROGRAMS,
     CONF_PROGRAMS_JSON,
+    CONF_REACTIVE_MODE,
     CONF_SKEW_DELTA_THRESHOLD_W,
     CONF_SKEW_HOLD_S,
     CONF_SUBMETER_ENTITIES,
+    CONF_UPSTREAM_APPARENT_POWER_ENTITY,
+    CONF_UPSTREAM_POWER_ENTITY,
     DEFAULT_BASELINE_FLOOR_W,
     DEFAULT_MEDIAN_WINDOW,
     DEFAULT_SKEW_DELTA_THRESHOLD_W,
@@ -171,6 +177,8 @@ def dict_to_appliance_profile(data: dict[str, Any]) -> ApplianceProfile:
         min_running_energy_kwh=float(data.get(CONF_MIN_RUNNING_ENERGY_KWH, 0.0)),
         min_high_blocks=int(data.get(CONF_MIN_HIGH_BLOCKS, 0)),
         dedicated_meter=bool(data.get(CONF_DEDICATED_METER, False)),
+        reactive_mode=str(data.get(CONF_REACTIVE_MODE, "")),
+        compressor_decay=bool(data.get(CONF_COMPRESSOR_DECAY, False)),
         phases=phases,
         programs=programs,
     )
@@ -188,7 +196,26 @@ def build_line_config(entry: ConfigEntry) -> SourceLineConfig:
         ),
         median_window=int(merged.get(CONF_MEDIAN_WINDOW, DEFAULT_MEDIAN_WINDOW)),
         baseline_floor_w=float(merged.get(CONF_BASELINE_FLOOR_W, DEFAULT_BASELINE_FLOOR_W)),
+        auto_calibrate_submeters=bool(merged.get(CONF_AUTO_CALIBRATE_SUBMETERS, False)),
     )
+
+
+def infer_apparent_entity(power_entity_id: str | None) -> str | None:
+    """Derive apparent-power sibling entity id for Shelly/Tasmota meters when available."""
+    if not power_entity_id:
+        return None
+    if power_entity_id.endswith("_potencia"):
+        return power_entity_id + "_aparente"
+    if power_entity_id.endswith("_power"):
+        return power_entity_id.removesuffix("_power") + "_apparent_power"
+    return None
+
+
+def compute_reactive_var(active_w: float | None, apparent_va: float | None) -> float | None:
+    """Return unsigned reactive power Q = sqrt(max(0, S^2 - P^2)) when both are valid."""
+    if active_w is None or apparent_va is None:
+        return None
+    return round(math.sqrt(max(0.0, apparent_va * apparent_va - active_w * active_w)), 2)
 
 
 def runtime_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
@@ -206,6 +233,24 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
         merged = {**entry.data, **entry.options}
         self.parent_entity_id: str = str(merged[CONF_PARENT_POWER_ENTITY])
         self.submeter_entity_ids: tuple[str, ...] = tuple(merged.get(CONF_SUBMETER_ENTITIES, ()))
+        self.upstream_power_entity_id: str | None = (
+            str(merged[CONF_UPSTREAM_POWER_ENTITY])
+            if merged.get(CONF_UPSTREAM_POWER_ENTITY)
+            else None
+        )
+        # Edge anchoring to an upstream meter is opt-in: it only applies when the line is
+        # configured with one (for example by syncing the electrical diagram).
+        self.apparent_power_entity_id: str | None = (
+            str(merged[CONF_UPSTREAM_APPARENT_POWER_ENTITY])
+            if merged.get(CONF_UPSTREAM_APPARENT_POWER_ENTITY)
+            else None
+        )
+        if not self.apparent_power_entity_id:
+            for cand_base in (self.parent_entity_id, self.upstream_power_entity_id):
+                cand_s = infer_apparent_entity(cand_base)
+                if cand_s and hass.states.get(cand_s) is not None:
+                    self.apparent_power_entity_id = cand_s
+                    break
         # Energy counter paired with each power sub-meter (Tongou: *_power / *_energy).
         self.submeter_energy_ids: dict[str, str] = {}
         for sub_eid in self.submeter_entity_ids:
@@ -273,6 +318,8 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
             *self.submeter_entity_ids,
             *(load.entity_id for load in self.known_loads),
             *self.submeter_energy_ids.values(),
+            *([self.upstream_power_entity_id] if self.upstream_power_entity_id else []),
+            *([self.apparent_power_entity_id] if self.apparent_power_entity_id else []),
         ]
         self._unsub_state_listener = async_track_state_change_event(
             self.hass,
@@ -329,11 +376,33 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
                     )
                 )
 
+        up_state = (
+            self.hass.states.get(self.upstream_power_entity_id)
+            if self.upstream_power_entity_id
+            else None
+        )
+        up_w = state_to_watts(up_state)
+        app_state = (
+            self.hass.states.get(self.apparent_power_entity_id)
+            if self.apparent_power_entity_id
+            else None
+        )
+        app_va = state_to_watts(app_state)
+        active_for_q = (
+            parent_w
+            if self.apparent_power_entity_id == infer_apparent_entity(self.parent_entity_id)
+            else up_w
+        )
+        q_var = compute_reactive_var(active_for_q, app_va)
+
         sample = LineSample(
             day=dt_util.as_local(now).date(),
             timestamp=now,
             parent_power_w=parent_w,
             submeters=tuple(sub_readings),
+            reactive_power_var=q_var,
+            upstream_power_w=up_w,
+            upstream_timestamp=up_state.last_updated if up_state is not None else None,
         )
         frame = self.engine.process_sample(sample)
         for cyc in frame.completed_cycles:

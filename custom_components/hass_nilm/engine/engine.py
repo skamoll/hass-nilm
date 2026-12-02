@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Iterable
 from dataclasses import asdict, replace
+from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import Any
 
@@ -81,6 +82,10 @@ class NilmLineEngine:
         self._residual = ResidualTracker(config)
         self._silence: dict[str, SilentSubmeterDetector] = {}
         self._balance = DailyEnergyBalance(max_gap_s=config.max_integration_gap_s)
+        self._upstream_recent: deque[tuple[datetime, float]] = deque(maxlen=240)
+        self._prev_parent_ts: datetime | None = None
+        self._prev_parent_w: float | None = None
+        self._anchored_starts: dict[str, datetime] = {}
         self._detectors: dict[str, BaseApplianceDetector] = {}
         for prof in profiles:
             self.add_or_update_profile(prof)
@@ -123,6 +128,10 @@ class NilmLineEngine:
             self._residual = previous._residual
             self._silence = previous._silence
             self._balance = previous._balance
+            self._upstream_recent = previous._upstream_recent
+            self._prev_parent_ts = previous._prev_parent_ts
+            self._prev_parent_w = previous._prev_parent_w
+            self._anchored_starts = previous._anchored_starts
         same_skew = previous.config.skew_hold_s == self.config.skew_hold_s
         kept: list[str] = []
         for aid, old in previous._detectors.items():
@@ -195,8 +204,56 @@ class NilmLineEngine:
         if appliance_id in self._detectors:
             self._detectors[appliance_id].restore_total_energy(total_energy_kwh)
 
+    def _record_upstream(self, ts: datetime, power_w: float | None) -> None:
+        if power_w is None:
+            return
+        if self._upstream_recent and (
+            ts <= self._upstream_recent[-1][0] and abs(power_w - self._upstream_recent[-1][1]) < 1.0
+        ):
+            return
+        cutoff = ts - timedelta(seconds=180.0)
+        while len(self._upstream_recent) >= 2 and self._upstream_recent[1][0] <= cutoff:
+            self._upstream_recent.popleft()
+        self._upstream_recent.append((ts, float(power_w)))
+
+    def _find_upstream_edge(
+        self, window_start: datetime, window_end: datetime, expected_delta_w: float
+    ) -> datetime | None:
+        """Find an earlier fast upstream edge matching expected_delta_w inside the window."""
+        if len(self._upstream_recent) < 2 or window_end <= window_start:
+            return None
+        need_min = max(20.0, 0.58 * abs(expected_delta_w))
+        need_max = max(need_min + 40.0, 1.50 * abs(expected_delta_w))
+        sign = 1.0 if expected_delta_w >= 0 else -1.0
+        pts = list(self._upstream_recent)
+        for i in range(1, len(pts)):
+            t_cur, w_cur = pts[i]
+            if t_cur <= window_start or t_cur >= window_end:
+                continue
+            # Compare against level up to 6 s earlier to capture multi-sample 1 s transitions
+            w_ref = pts[i - 1][1]
+            for j in range(i - 1, -1, -1):
+                if (t_cur - pts[j][0]).total_seconds() > 6.0:
+                    break
+                w_ref = (
+                    pts[j][1]
+                    if sign > 0 and pts[j][1] < w_ref
+                    else (pts[j][1] if sign < 0 and pts[j][1] > w_ref else w_ref)
+                )
+            delta = sign * (w_cur - w_ref)
+            if need_min <= delta <= need_max:
+                return t_cur
+        return None
+
     def process_sample(self, sample: LineSample) -> LineFrame:
         """Feed one telemetry snapshot and return conservation-bounded statuses and events."""
+        self._record_upstream(
+            sample.upstream_timestamp or sample.timestamp, sample.upstream_power_w
+        )
+        prev_parent_ts = self._prev_parent_ts
+        if self._prev_parent_w is None or abs(sample.parent_power_w - self._prev_parent_w) >= 5.0:
+            self._prev_parent_ts = sample.timestamp
+            self._prev_parent_w = sample.parent_power_w
         # A sub-meter whose power disagrees with its own energy counter is silent:
         # subtract the power its counter implies instead of the stale reading.
         silent: list[str] = []
@@ -236,7 +293,30 @@ class NilmLineEngine:
                 sample.timestamp,
                 available_for_next_w,
                 max_gap_s=self.config.max_integration_gap_s,
+                reactive_var=sample.reactive_power_var,
             )
+            if (
+                out.is_running
+                and out.cycle_start_time == sample.timestamp
+                and prev_parent_ts is not None
+                and 2.0 <= (sample.timestamp - prev_parent_ts).total_seconds() <= 150.0
+                and aid not in self._anchored_starts
+            ):
+                fast_on = self._find_upstream_edge(
+                    prev_parent_ts, sample.timestamp, out.raw_power_w
+                )
+                if fast_on is not None:
+                    self._anchored_starts[aid] = fast_on
+            elif (
+                out.is_running
+                and out.provisional_energy_commit_kwh > 0.0
+                and out.cycle_start_time is not None
+                and aid not in self._anchored_starts
+            ):
+                win_start = out.cycle_start_time - timedelta(seconds=120.0)
+                fast_on = self._find_upstream_edge(win_start, out.cycle_start_time, out.raw_power_w)
+                if fast_on is not None:
+                    self._anchored_starts[aid] = fast_on
             step_outputs[aid] = out
             raw_powers[aid] = max(0.0, out.raw_power_w)
             priorities[aid] = det.profile.priority
@@ -264,17 +344,52 @@ class NilmLineEngine:
             )
             if out.completed_cycle is not None:
                 cc = out.completed_cycle
-                if tail_kwh > 0.0 and cc.end_time == sample.timestamp:
-                    new_kwh = round(cc.energy_kwh + tail_kwh, 4)
+                extra_kwh = (
+                    tail_kwh if (tail_kwh > 0.0 and cc.end_time == sample.timestamp) else 0.0
+                )
+                anchored_start = self._anchored_starts.pop(aid, None)
+                start_ts = cc.start_time
+                end_ts = cc.end_time
+                avg_w = (
+                    (cc.energy_kwh * 3_600_000.0) / max(1.0, cc.duration_min * 60.0)
+                    if cc.duration_min > 0
+                    else det.profile.min_power_w
+                )
+                if anchored_start is not None and anchored_start < start_ts:
+                    lead_s = min(150.0, (start_ts - anchored_start).total_seconds())
+                    lead_kwh = (avg_w * lead_s) / 3_600_000.0
+                    det.total_energy_kwh += lead_kwh
+                    extra_kwh += lead_kwh
+                    start_ts = anchored_start
+                if (
+                    prev_parent_ts is not None
+                    and 2.0 <= (end_ts - prev_parent_ts).total_seconds() <= 150.0
+                ):
+                    fast_off = self._find_upstream_edge(prev_parent_ts, end_ts, -avg_w)
+                    if fast_off is not None and fast_off > start_ts:
+                        end_ts = fast_off
+                if extra_kwh > 0.0 or start_ts != cc.start_time or end_ts != cc.end_time:
+                    new_kwh = round(cc.energy_kwh + extra_kwh, 4)
+                    new_dur = round(max(0.01, (end_ts - start_ts).total_seconds() / 60.0), 2)
                     prog, conf = match_program_fingerprint(
                         det.profile.programs,
                         energy_kwh=new_kwh,
-                        duration_min=cc.duration_min,
+                        duration_min=new_dur,
                         high_blocks=cc.high_blocks,
                     )
-                    cc = replace(cc, energy_kwh=new_kwh, matched_program=prog, confidence=conf)
+                    cc = replace(
+                        cc,
+                        start_time=start_ts,
+                        end_time=end_ts,
+                        duration_min=new_dur,
+                        energy_kwh=new_kwh,
+                        matched_program=prog,
+                        confidence=conf,
+                    )
                     det.last_cycle = cc
                 completed_cycles.append(cc)
+            elif not out.is_running:
+                self._anchored_starts.pop(aid, None)
 
             # Gate published state after integration so the candidate keeps its start,
             # energy and share of the residual while it is still below the threshold.
@@ -325,4 +440,5 @@ class NilmLineEngine:
             energy_submeters_today_kwh=balance.submeters_kwh,
             energy_imbalance_today_kwh=balance.imbalance_kwh,
             energy_closure_pct=balance.closure_pct,
+            submeter_scale=res.submeter_scale,
         )

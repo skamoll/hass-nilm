@@ -29,6 +29,7 @@ function Editor({ hass }) {
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [proposing, setProposing] = useState(false);
   const [advice, setAdvice] = useState(null);
   const [adviceError, setAdviceError] = useState(null);
@@ -133,6 +134,19 @@ function Editor({ hass }) {
     }
   };
 
+  const syncLines = async () => {
+    setSyncing(true);
+    setError("");
+    try {
+      await call("sync_lines", { diagram: withPositions(diagram) });
+      setStatus("syncedLines");
+    } catch {
+      setError("saveError");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const openWizard = async () => {
     if (diagram.nodes.length) {
       setWizard({ diagram, warnings: [] });
@@ -224,6 +238,9 @@ function Editor({ hass }) {
           <button type="button" onClick={() => fileInput.current.click()}>{t.import}</button>
           <input type="file" accept=".json,application/json" ref={fileInput} hidden onChange={importDiagram} />
         </div>
+        <button type="button" onClick={syncLines} disabled={syncing} title={t.syncLinesHelp}>
+          {syncing ? t.syncingLines : t.syncLines}
+        </button>
         <button type="button" className="primary save" disabled={saving || !dirty} onClick={save}>
           {saving ? t.saving : t.save}
         </button>

@@ -140,6 +140,8 @@ def replay_line(
     end: datetime,
     heartbeat_s: float = 15.0,
     reference: ReferenceSeries | None = None,
+    reactive: Series | None = None,
+    upstream: Series | None = None,
 ) -> ReplayReport:
     """Replay recorded samples; history before ``start`` only warms the detectors up."""
     submeters = submeters or {}
@@ -149,7 +151,11 @@ def replay_line(
         return ReplayReport(start, end, 0, (), (), (), ())
     parent_times = [t for t, _ in parent]
     sub_times = {k: [t for t, _ in v] for k, v in subs.items()}
-    events = sorted({*parent_times, *(t for ts in sub_times.values() for t in ts)})
+    q_series = sorted(reactive) if reactive else []
+    q_times = [t for t, _ in q_series]
+    up_series = sorted(upstream) if upstream else []
+    up_times = [t for t, _ in up_series]
+    events = sorted({*parent_times, *(t for ts in sub_times.values() for t in ts), *up_times})
     engine = NilmLineEngine(config, profiles)
 
     cycles: list[CompletedCycle] = []
@@ -166,7 +172,20 @@ def replay_line(
             i = bisect_right(sub_times[sub_id], ts) - 1
             if i >= 0:
                 readings.append(SubmeterReading(sub_id, series[i][1], series[i][0]))
-        frame = engine.process_sample(LineSample(ts, parent_w, tuple(readings)))
+        q_var = _value_at(q_series, q_times, ts) if q_series else None
+        up_idx = bisect_right(up_times, ts) - 1 if up_series else -1
+        up_w = up_series[up_idx][1] if up_idx >= 0 else None
+        up_ts = up_series[up_idx][0] if up_idx >= 0 else None
+        frame = engine.process_sample(
+            LineSample(
+                ts,
+                parent_w,
+                tuple(readings),
+                reactive_power_var=q_var,
+                upstream_power_w=up_w,
+                upstream_timestamp=up_ts,
+            )
+        )
         if ts < start:
             continue
         evaluations += 1

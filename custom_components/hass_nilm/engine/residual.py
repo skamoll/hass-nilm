@@ -19,6 +19,7 @@ class ResidualResult:
     raw_residual_w: float
     filtered_residual_w: float
     skew_guard_active: bool
+    submeter_scale: float = 1.0
 
 
 class ResidualTracker:
@@ -35,12 +36,12 @@ class ResidualTracker:
         self._skew_until: datetime | None = None
         self._skew_anchor_parent_w: float = 0.0
         self._skew_anchor_sub_w: float = 0.0
+        self._submeter_scale: float = 1.0
 
     def update(self, sample: LineSample) -> ResidualResult:
         """Process a LineSample and return raw + skew-safe filtered residual power."""
         parent_w = max(0.0, float(sample.parent_power_w))
         sub_sum_w = sum(max(0.0, float(s.power_w)) for s in sample.submeters)
-        raw_residual_w = max(0.0, parent_w - sub_sum_w - self._config.baseline_floor_w)
 
         if self._prev_parent_w is not None and self._config.skew_hold_s > 0:
             parent_delta = parent_w - self._prev_parent_w
@@ -70,6 +71,25 @@ class ResidualTracker:
             else:
                 self._skew_until = None
 
+        if (
+            self._config.auto_calibrate_submeters
+            and not skew_active
+            and self._prev_parent_w is not None
+            and parent_w >= 40.0
+            and sub_sum_w >= 40.0
+            and abs(parent_w - self._prev_parent_w) < 15.0
+            and abs(sub_sum_w - self._prev_submeters_sum_w) < 15.0
+        ):
+            if sub_sum_w * self._submeter_scale > parent_w + 2.0:
+                target_scale = max(0.85, min(1.0, parent_w / sub_sum_w))
+                self._submeter_scale = 0.85 * self._submeter_scale + 0.15 * target_scale
+            elif self._submeter_scale < 1.0 and sub_sum_w < parent_w * 0.90:
+                self._submeter_scale = min(1.0, self._submeter_scale + 0.002)
+
+        scaled_sub_w = (
+            sub_sum_w * self._submeter_scale if self._config.auto_calibrate_submeters else sub_sum_w
+        )
+        raw_residual_w = max(0.0, parent_w - scaled_sub_w - self._config.baseline_floor_w)
         effective_residual_w = self._stable_residual_w if skew_active else raw_residual_w
         filtered_w = self._filter.update(effective_residual_w)
 
@@ -81,10 +101,11 @@ class ResidualTracker:
 
         return ResidualResult(
             parent_power_w=round(parent_w, 2),
-            submeters_power_w=round(sub_sum_w, 2),
+            submeters_power_w=round(scaled_sub_w, 2),
             raw_residual_w=round(raw_residual_w, 2),
             filtered_residual_w=round(max(0.0, filtered_w), 2),
             skew_guard_active=skew_active,
+            submeter_scale=round(self._submeter_scale, 4),
         )
 
     def _remember(self, ts: datetime, parent_w: float, sub_sum_w: float) -> None:
