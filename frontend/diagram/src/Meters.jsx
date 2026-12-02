@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Icon, meterLabel, TYPES } from "./presentation.jsx";
 import {
-  addNode, INLINE_METER_TYPES, METER_TYPES, moveMeter, removeFeed, removeNode, setParent,
+  addNode, INLINE_METER_TYPES, METER_TYPES, moveMeter, removeFeed, removeNode, setParent, SOURCE_ONLY_TYPES,
 } from "./topology.js";
 
 export function Field({ label, children }) {
@@ -166,7 +166,7 @@ export function MeterEditor({ meter, diagram, sources, t, commit }) {
         </optgroup>)}
       </select>
     </Field>
-    {!isBlock && <button type="button" onClick={() => {
+    {!isBlock && !SOURCE_ONLY_TYPES.has(node.type) && <button type="button" onClick={() => {
       const feedParent = currentParent || incoming[0]?.parent || "";
       const blockType = meter.kind === "smart_plug" ? "smart_plug" : "inline_meter";
       const [next, id] = addNode(diagram, blockType, meterLabel(meter), feedParent);
