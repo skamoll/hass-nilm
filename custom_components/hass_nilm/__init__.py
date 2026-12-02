@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import timedelta
 from typing import Any
 
 import voluptuous as vol
@@ -15,6 +16,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .const import (
@@ -49,6 +51,7 @@ from .coordinator import NilmLineCoordinator, dict_to_appliance_profile
 from .discovery_manager import PatternDiscovery
 from .engine import Archetype
 from .recorder_scanner import async_scan_entity_history
+from .replay_service import async_replay_line
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -151,12 +154,53 @@ def _register_services(hass: HomeAssistant) -> None:
             options={**entry.options, CONF_APPLIANCES: apps},
         )
 
+    async def handle_replay_line(call: ServiceCall) -> dict[str, Any]:
+        await _async_ensure_admin(hass, call)
+        entry = _resolve_entry(hass, call)
+        end = call.data.get("end") or dt_util.now()
+        start = call.data.get("start") or end - timedelta(hours=float(call.data["hours"]))
+        try:
+            return await async_replay_line(
+                hass,
+                entry,
+                start=start,
+                end=end,
+                reference_entity=call.data.get("reference_entity"),
+                use_reference=bool(call.data["use_reference"]),
+                overrides=call.data.get("appliance_overrides") or {},
+                extra_appliances=call.data.get("extra_appliances") or [],
+            )
+        except (KeyError, TypeError, ValueError) as err:
+            raise ServiceValidationError(f"Cannot replay line: {err}") from err
+
     async def handle_discover_patterns(call: ServiceCall) -> dict[str, Any]:
         await _async_ensure_admin(hass, call)
         entry = _resolve_entry(hass, call)
         manager: PatternDiscovery = hass.data[DOMAIN][entry.entry_id].patterns
         summary = await manager.async_run(days=int(call.data.get("days", 30)))
         return {"line": entry.title, **summary, "patterns": manager.as_dict()["patterns"]}
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "replay_line",
+        handle_replay_line,
+        vol.Schema(
+            {
+                vol.Optional("config_entry_id"): cv.string,
+                vol.Optional("start"): cv.datetime,
+                vol.Optional("end"): cv.datetime,
+                vol.Optional("hours", default=24): vol.All(
+                    vol.Coerce(float), vol.Range(min=0.25, max=168)
+                ),
+                vol.Optional("reference_entity"): cv.entity_id,
+                vol.Optional("use_reference", default=True): cv.boolean,
+                vol.Optional("appliance_overrides"): dict,
+                vol.Optional("extra_appliances"): list,
+            }
+        ),
+        supports_response=SupportsResponse.ONLY,
+    )
 
     async_register_admin_service(
         hass,
@@ -304,6 +348,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "upsert_appliance",
                 "remove_appliance",
                 "discover_patterns",
+                "replay_line",
             ):
                 hass.services.async_remove(DOMAIN, svc)
             hass.data.pop(f"{DOMAIN}_services_registered", None)

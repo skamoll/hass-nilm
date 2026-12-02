@@ -24,6 +24,7 @@ from .models import (
     SourceLineConfig,
     SubmeterReading,
 )
+from .replay import ReferenceCheck, ReplayReport, ReplayRun, reference_check, replay_line
 from .residual import ResidualResult, ResidualTracker
 from .scanner import CycleCluster, ScanReport, StepCluster, scan_power_series
 
@@ -46,6 +47,9 @@ __all__ = [
     "NilmLineEngine",
     "PhaseSpec",
     "ProgramFingerprint",
+    "ReferenceCheck",
+    "ReplayReport",
+    "ReplayRun",
     "ResidualResult",
     "ResidualTracker",
     "ScanReport",
@@ -55,5 +59,7 @@ __all__ = [
     "SubmeterReading",
     "build_detector",
     "match_program_fingerprint",
+    "reference_check",
+    "replay_line",
     "scan_power_series",
 ]

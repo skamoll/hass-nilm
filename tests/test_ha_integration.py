@@ -178,11 +178,14 @@ async def test_ha_end_to_end_disaggregation_services_and_unload(
         coord = hass.data[DOMAIN][entry.entry_id]
         assert "bosch_oven" not in coord.engine.profiles
 
+        assert hass.services.has_service(DOMAIN, "replay_line")
+
         # Clean unload removes services when last entry unloads
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
         assert entry.state is ConfigEntryState.NOT_LOADED
         assert not hass.services.has_service(DOMAIN, "scan_recorder")
+        assert not hass.services.has_service(DOMAIN, "replay_line")
     finally:
         await hass.async_stop()
 

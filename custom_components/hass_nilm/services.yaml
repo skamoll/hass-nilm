@@ -159,3 +159,60 @@ discover_patterns:
           min: 2
           max: 90
           unit_of_measurement: d
+
+replay_line:
+  name: Replay a line on past data
+  description: >-
+    Run a line's recorded history through its detectors, as the live coordinator would,
+    and return detected cycles, running periods that never became a cycle, and how a
+    reference meter (by default the upstream line that meters this one as a sub-meter,
+    such as an RCD clamp meter) saw each cycle's start and end. Profile changes can be
+    tried with appliance_overrides without saving them.
+  fields:
+    config_entry_id:
+      name: Config entry ID
+      description: Line to replay (optional when only one line exists).
+      selector:
+        text:
+    start:
+      name: Start
+      description: Start of the period. Defaults to end minus hours.
+      selector:
+        datetime:
+    end:
+      name: End
+      description: End of the period. Defaults to now.
+      selector:
+        datetime:
+    hours:
+      name: Hours
+      description: Length of the period when start is not given (at most 168).
+      default: 24
+      selector:
+        number:
+          min: 0.25
+          max: 168
+          unit_of_measurement: h
+    reference_entity:
+      name: Reference power sensor
+      description: Independent meter to check edges against. Defaults to the upstream line's meter.
+      selector:
+        entity:
+          domain: sensor
+          device_class: power
+    use_reference:
+      name: Use a reference meter
+      description: Look up the upstream meter automatically when no reference is given.
+      default: true
+      selector:
+        boolean:
+    appliance_overrides:
+      name: Appliance overrides
+      description: 'Profile fields to try, by appliance ID, e.g. {"nevera": {"priority": 50}}.'
+      selector:
+        object:
+    extra_appliances:
+      name: Extra appliances
+      description: Candidate appliance profiles to try alongside the saved ones (same fields as upsert_appliance).
+      selector:
+        object:

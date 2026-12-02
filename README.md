@@ -33,6 +33,16 @@ Each line learns from up to 30 days of Recorder power history. Discovery runs da
 
 Run it on demand with the `hass_nilm.discover_patterns` action (returns the learned patterns). History is read in 3-day chunks without attributes, off the event loop.
 
+## Trying changes on past data (replay)
+
+The `hass_nilm.replay_line` action runs a line's Recorder history through its detectors the way the live coordinator does, and returns:
+
+- the cycles it would have detected;
+- running periods that never became a cycle (short flickers);
+- for each cycle, the step a **reference meter** saw at its start and end. By default this is the meter of the upstream line that lists this line's meter as a sub-meter, for example an RCD-level clamp meter above a circuit breaker meter, which gives an independent check of the detected edges.
+
+Pass `appliance_overrides` (for example `{"nevera": {"priority": 50}}`) or `extra_appliances` to try profile changes without saving them. Periods of up to 7 days; one hour before the start is used to warm the detectors up.
+
 ## Managing appliances
 
 Open **Appliances** in the Home Assistant sidebar to browse profiles across all source lines. The panel shows observed power and duration bands, recent cycle energy, and pending patterns. Observed bands use a common scale and show P10, the median, and P90. Profiles without observations show their configured power range. **Open profile settings** leads to the native Home Assistant configuration for that profile's line.
