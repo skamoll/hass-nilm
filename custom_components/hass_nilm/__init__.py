@@ -173,6 +173,7 @@ def _register_services(hass: HomeAssistant) -> None:
                 use_reference=bool(call.data["use_reference"]),
                 overrides=call.data.get("appliance_overrides") or {},
                 extra_appliances=call.data.get("extra_appliances") or [],
+                upstream_entity=call.data.get("upstream_entity"),
             )
         except (KeyError, TypeError, ValueError) as err:
             raise ServiceValidationError(f"Cannot replay line: {err}") from err
@@ -240,6 +241,7 @@ def _register_services(hass: HomeAssistant) -> None:
                     vol.Coerce(float), vol.Range(min=0.25, max=168)
                 ),
                 vol.Optional("reference_entity"): cv.entity_id,
+                vol.Optional("upstream_entity"): cv.entity_id,
                 vol.Optional("use_reference", default=True): cv.boolean,
                 vol.Optional("appliance_overrides"): dict,
                 vol.Optional("extra_appliances"): list,

@@ -18,6 +18,7 @@ from .const import (
     CONF_KNOWN_LOADS_JSON,
     CONF_PARENT_POWER_ENTITY,
     CONF_SUBMETER_ENTITIES,
+    CONF_UPSTREAM_POWER_ENTITY,
     DOMAIN,
 )
 from .coordinator import (
@@ -144,6 +145,7 @@ async def async_replay_history[ResultT](
     check_coverage: bool = False,
     overrides: dict[str, dict[str, Any]] | None = None,
     extra_appliances: list[dict[str, Any]] | None = None,
+    upstream_entity: str | None = None,
 ) -> ResultT:
     """Run the Recorder reads, replay and report processing on its executor."""
     from homeassistant.components.recorder import get_instance
@@ -167,15 +169,19 @@ async def async_replay_history[ResultT](
         subs.update(_known_load_series(hass, merged, load_from, end))
         read_reference = _reference_series if check_coverage else _power_series
         ref = read_reference(hass, reference, load_from, end) if reference else None
+        # Edge anchoring and reactive power come from the line's own upstream meter (as
+        # configured live, or passed to try it), never from the reference: anchoring edges
+        # to the reference and then checking them against it would confirm itself.
+        up_eid = upstream_entity or merged.get(CONF_UPSTREAM_POWER_ENTITY) or None
         up_series = (
-            [(t, v) for t, v in ref if v is not None]
-            if ref and reference != merged[CONF_PARENT_POWER_ENTITY]
+            [(t, v) for t, v in _power_series(hass, up_eid, load_from, end) if v is not None]
+            if up_eid and up_eid != merged[CONF_PARENT_POWER_ENTITY]
             else None
         )
         q_series: Series | None = None
         for base_eid, p_series in (
             (merged[CONF_PARENT_POWER_ENTITY], parent),
-            (reference, up_series or []),
+            (up_eid, up_series or []),
         ):
             app_eid = infer_apparent_entity(base_eid)
             if app_eid and hass.states.get(app_eid) is not None and p_series:
@@ -271,6 +277,7 @@ async def async_replay_line(
     use_reference: bool = True,
     overrides: dict[str, dict[str, Any]] | None = None,
     extra_appliances: list[dict[str, Any]] | None = None,
+    upstream_entity: str | None = None,
 ) -> dict[str, Any]:
     """Replay a line over [start, end] and return cycles, flickers and reference checks."""
     reference = reference_entity or (find_reference_entity(hass, entry) if use_reference else None)
@@ -283,5 +290,6 @@ async def async_replay_line(
         summarize=_replay_details,
         overrides=overrides,
         extra_appliances=extra_appliances,
+        upstream_entity=upstream_entity,
     )
     return {"line": entry.title, "reference_entity": reference, **details}
