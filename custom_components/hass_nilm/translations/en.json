@@ -11,7 +11,8 @@
           "skew_hold_s": "Sub-meter skew settling hold",
           "median_window": "Median filter window (samples)",
           "baseline_floor_w": "Constant standby floor to subtract",
-          "known_loads_json": "Known switched loads (JSON)"
+          "known_loads_json": "Known switched loads (JSON)",
+          "upstream_power_entity": "Upstream meter for edge timing (optional)"
         }
       }
     },
@@ -42,7 +43,8 @@
           "skew_hold_s": "Sub-meter skew settling hold",
           "median_window": "Median filter window (samples)",
           "baseline_floor_w": "Constant standby floor to subtract",
-          "known_loads_json": "Known switched loads (JSON)"
+          "known_loads_json": "Known switched loads (JSON)",
+          "upstream_power_entity": "Upstream meter for edge timing (optional)"
         }
       },
       "add_appliance": {

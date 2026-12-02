@@ -11,7 +11,8 @@
           "skew_hold_s": "Ventana de asentamiento por desfase (skew)",
           "median_window": "Ventana del filtro de mediana (muestras)",
           "baseline_floor_w": "Base constante de reposo a restar",
-          "known_loads_json": "Cargas conmutadas conocidas (JSON)"
+          "known_loads_json": "Cargas conmutadas conocidas (JSON)",
+          "upstream_power_entity": "Medidor de arriba para afinar arranques y paradas (opcional)"
         }
       }
     },
@@ -42,7 +43,8 @@
           "skew_hold_s": "Ventana de asentamiento por desfase (skew)",
           "median_window": "Ventana del filtro de mediana (muestras)",
           "baseline_floor_w": "Base constante de reposo a restar",
-          "known_loads_json": "Cargas conmutadas conocidas (JSON)"
+          "known_loads_json": "Cargas conmutadas conocidas (JSON)",
+          "upstream_power_entity": "Medidor de arriba para afinar arranques y paradas (opcional)"
         }
       },
       "add_appliance": {

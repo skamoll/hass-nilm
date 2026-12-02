@@ -46,6 +46,7 @@ from .const import (
     CONF_PROGRAMS_JSON,
     CONF_SKEW_HOLD_S,
     CONF_SUBMETER_ENTITIES,
+    CONF_UPSTREAM_POWER_ENTITY,
     DEFAULT_BASELINE_FLOOR_W,
     DEFAULT_MEDIAN_WINDOW,
     DEFAULT_SKEW_HOLD_S,
@@ -122,6 +123,14 @@ def _line_schema(defaults: dict[str, Any]) -> vol.Schema:
                 CONF_KNOWN_LOADS_JSON,
                 default=str(defaults.get(CONF_KNOWN_LOADS_JSON, "")),
             ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+            # Faster meter upstream of this line (e.g. the RCD clamp): cycle edges are
+            # anchored to it. Leave empty to keep anchoring off.
+            vol.Optional(
+                CONF_UPSTREAM_POWER_ENTITY,
+                description={"suggested_value": defaults.get(CONF_UPSTREAM_POWER_ENTITY) or None},
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor", device_class=SensorDeviceClass.POWER)
+            ),
         }
     )
 
@@ -587,6 +596,8 @@ class HassNilmOptionsFlow(OptionsFlow):
                     data_schema=_line_schema({**merged, **user_input}),
                     errors={CONF_KNOWN_LOADS_JSON: "invalid_known_loads"},
                 )
+            # An emptied optional selector is absent from user_input: clear it explicitly.
+            user_input.setdefault(CONF_UPSTREAM_POWER_ENTITY, "")
             new_opts = {
                 **self.config_entry.options,
                 **user_input,
