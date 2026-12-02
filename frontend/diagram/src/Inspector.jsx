@@ -1,17 +1,38 @@
 import { Icon, interpolate, meterLabel, TYPES } from "./presentation.jsx";
 import { Field, MeterList, TextField } from "./Meters.jsx";
 import {
-  COLORS, indexTopology, LOADS, removeNode, setParent, updateNode, validParent,
+  COLORS, indexTopology, LOADS, removeFeed, removeNode, setParent, updateNode, validParent,
 } from "./topology.js";
 
 export function ParentPicker({ diagram, node, t, commit }) {
-  const { parents } = indexTopology(diagram);
+  const { nodes, parentSets } = indexTopology(diagram);
+  const upstream = parentSets.get(node.id) ?? [];
+  if (node.type === "surge_protector") {
+    return <Field label={t.inputs}>
+      <ul className="feed-parents">
+        {upstream.map(parent => <li key={parent}>
+          <span>{nodes.get(parent)?.name ?? parent}</span>
+          <button type="button" className="icon-button"
+            aria-label={`${t.removeInput}: ${nodes.get(parent)?.name ?? parent}`}
+            onClick={() => commit(removeFeed(diagram, parent, node.id))}>×</button>
+        </li>)}
+      </ul>
+      <select value="" aria-label={t.addInput} onChange={event => {
+        commit(setParent(diagram, node.id, event.target.value));
+      }}>
+        <option value="">{t.addInput}</option>
+        {diagram.nodes.filter(other => !upstream.includes(other.id) &&
+          validParent(parentSets, node.id, other.id)).map(other =>
+          <option key={other.id} value={other.id}>{other.name}</option>)}
+      </select>
+    </Field>;
+  }
   return <Field label={t.upstream}>
-    <select value={parents.get(node.id) ?? ""} onChange={event => {
+    <select value={upstream[0] ?? ""} onChange={event => {
       commit(setParent(diagram, node.id, event.target.value));
     }}>
       <option value="">{t.root}</option>
-      {diagram.nodes.filter(other => validParent(parents, node.id, other.id)).map(other =>
+      {diagram.nodes.filter(other => validParent(parentSets, node.id, other.id)).map(other =>
         <option key={other.id} value={other.id}>{other.name}</option>)}
     </select>
   </Field>;
@@ -83,20 +104,22 @@ export function Inspector({
   diagram, selection, select, lines, sources, t, commit, positions, requestAdvice, advice, error,
 }) {
   const node = diagram.nodes.find(item => item.id === selection?.id);
-  const edge = selection?.kind === "feed" && diagram.feeds.find(feed => feed.child === node?.id);
+  const edge = selection?.kind === "feed" && diagram.feeds.find(feed =>
+    JSON.stringify([feed.parent, feed.child]) === selection.id);
   const patch = updates => commit(updateNode(diagram, node.id, updates));
   const meters = props => <MeterList {...{ diagram, sources, t, commit, ...props }} />;
-  return <aside className={node ? "inspector has-selection" : "inspector"} aria-label={t.properties}>
+  return <aside className={node || edge ? "inspector has-selection" : "inspector"} aria-label={t.properties}>
     <div className="aside-heading">
       <h2>{t.properties}</h2>
       {node && <button type="button" className="icon-button" aria-label={t.close}
         onClick={() => select(null)}>×</button>}
     </div>
-    {!node ? <p className="muted">{t.selectBlock}</p> : edge ? <>
-      <h3>{diagram.nodes.find(item => item.id === edge.parent)?.name} → {node.name}</h3>
-      {meters({ nodeId: node.id, onFeed: true })}
+    {!node && !edge ? <p className="muted">{t.selectBlock}</p> : edge ? <>
+      <h3>{diagram.nodes.find(item => item.id === edge.parent)?.name} → {
+        diagram.nodes.find(item => item.id === edge.child)?.name}</h3>
+      {meters({ nodeId: edge.child, onFeed: true })}
       <button type="button" className="danger" onClick={() => {
-        commit(setParent(diagram, node.id, ""));
+        commit(removeFeed(diagram, edge.parent, edge.child));
         select(null);
       }}>{t.deleteFeed}</button>
     </> : <>
@@ -105,7 +128,15 @@ export function Inspector({
       <Field label={t.type}>
         <select value={node.type} onChange={event => {
           const type = event.target.value;
-          patch({ type, profiles: LOADS.has(type) ? node.profiles : [] });
+          let next = updateNode(diagram, node.id, {
+            type, profiles: LOADS.has(type) ? node.profiles : [],
+          });
+          if (node.type === "surge_protector" && type !== "surge_protector") {
+            const first = diagram.feeds.find(feed => feed.child === node.id)?.parent;
+            next = { ...next, feeds: next.feeds.filter(feed =>
+              feed.child !== node.id || feed.parent === first) };
+          }
+          commit(next);
         }}>
           {Object.keys(TYPES).map(type => <option key={type} value={type}>{t.types[type][0]}</option>)}
         </select>

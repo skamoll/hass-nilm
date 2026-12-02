@@ -5,8 +5,8 @@ import {
 } from "@xyflow/react";
 import { Icon, meterLabel, powerLabel, TYPES } from "./presentation.jsx";
 import {
-  addNode, CARD, descendants, dropParent, indexTopology, LOADS, moveBlock, setParent,
-  updateNode, validParent,
+  addNode, canConnect, CARD, descendants, dropParent, indexTopology, LOADS, moveBlock,
+  setParent, updateNode,
 } from "./topology.js";
 
 function MeterBadge({ meter, states, number, t }) {
@@ -143,7 +143,7 @@ export function Canvas({
   const [ghost, setGhost] = useState(null);
   const [snap, setSnap] = useState("");
   const [dragged, setDragged] = useState(null);
-  const { nodes, children, parents } = useMemo(() => indexTopology(diagram), [diagram]);
+  const { nodes, children, parents, parentSets } = useMemo(() => indexTopology(diagram), [diagram]);
   const number = useMemo(() => new Intl.NumberFormat(hass.locale?.language ?? "en",
     { maximumFractionDigits: 1 }), [hass.locale?.language]);
   const states = hass.states ?? {};
@@ -174,12 +174,14 @@ export function Canvas({
       },
     };
   });
-  const flowEdges = diagram.feeds.filter(feed => positions.has(feed.child)).map(({ parent, child }) => ({
-    id: child, source: parent, target: child, type: "feed",
-    selected: selection?.kind === "feed" && selection.id === child,
-    ariaLabel: `${nodes.get(parent).name} → ${nodes.get(child).name}`,
-    data: { meters: metersAt(child, true), states, number, t, select: () => choose("feed", child) },
-  }));
+  const flowEdges = diagram.feeds.filter(feed => positions.has(feed.child) && positions.has(feed.parent))
+    .map(({ parent, child }) => ({
+      id: JSON.stringify([parent, child]), source: parent, target: child, type: "feed",
+      selected: selection?.kind === "feed" && selection.id === JSON.stringify([parent, child]),
+      ariaLabel: `${nodes.get(parent).name} → ${nodes.get(child).name}`,
+      data: { meters: parents.get(child) === parent ? metersAt(child, true) : [],
+        states, number, t, select: () => choose("feed", JSON.stringify([parent, child])) },
+    }));
   const resetPointer = () => { setGhost(null); setSnap(""); };
   const point = event => flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
   const inside = event => {
@@ -201,7 +203,7 @@ export function Canvas({
     setSnap(inside(event) ? dropParent(diagram, positions, point(event)) : "");
   };
   const connect = (child, parent) => {
-    if (!validParent(parents, child, parent)) {
+    if (!canConnect(parentSets, nodes, child, parent)) {
       setError(t.invalidParent);
       return;
     }
@@ -250,7 +252,7 @@ export function Canvas({
             if (change.type === "select" && change.selected) choose("feed", change.id);
           }
         }}
-        isValidConnection={({ source, target }) => validParent(parents, target, source)}
+        isValidConnection={({ source, target }) => canConnect(parentSets, nodes, target, source)}
         onConnect={({ source, target }) => connect(target, source)} proOptions={{ hideAttribution: true }}>
         <Background gap={20} size={1.4} />
         {positions.size > 0 && <MiniMap pannable zoomable ariaLabel={t.minimap} />}

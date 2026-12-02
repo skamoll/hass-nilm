@@ -9,7 +9,7 @@ const STEPS = [
   ["solar", ["inverter", "solar_panels", "battery"]],
   ["ev", ["ev_charger"]],
   ["protection", ["rcd", "breaker"]],
-  ["subpanel", ["subpanel"]],
+  ["distribution", ["subpanel", "junction"]],
   ["loads", [...LOADS].filter(type => type !== "ev_charger")],
   ["meters", []],
   ["review", []],
@@ -68,7 +68,7 @@ export function Wizard({ initial, initialWarnings, sources, t, propose, apply, c
   const [error, setError] = useState("");
   const [key, types] = STEPS[step];
   const atEnd = step === STEPS.length - 1;
-  const { nodes, parents } = indexTopology(draft);
+  const { nodes, parentSets } = indexTopology(draft);
   return <section className="wizard" aria-label={t.wizard}>
     <div className="wizard-top">
       <div>
@@ -108,7 +108,8 @@ export function Wizard({ initial, initialWarnings, sources, t, propose, apply, c
           {draft.nodes.map(node => <li key={node.id}>
             <Icon type={node.type} override={node.icon} />
             <strong>{node.name}</strong>
-            <span>{nodes.get(parents.get(node.id))?.name ?? t.root}</span>
+            <span>{parentSets.get(node.id).map(parent => nodes.get(parent)?.name)
+              .filter(Boolean).join(", ") || t.root}</span>
           </li>)}
         </ul>
       </>}

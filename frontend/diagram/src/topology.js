@@ -13,26 +13,35 @@ export const COLORS = ["blue", "green", "amber", "red", "purple", "slate"];
 
 export function indexTopology(diagram) {
   const nodes = new Map(diagram.nodes.map(node => [node.id, node]));
-  const parents = new Map(diagram.feeds.map(feed => [feed.child, feed.parent]));
+  const parentSets = new Map(diagram.nodes.map(node => [node.id, []]));
   const children = new Map(diagram.nodes.map(node => [node.id, []]));
-  for (const feed of diagram.feeds) children.get(feed.parent).push(feed.child);
-  return { nodes, parents, children };
+  for (const feed of diagram.feeds) {
+    parentSets.get(feed.child).push(feed.parent);
+    children.get(feed.parent).push(feed.child);
+  }
+  const parents = new Map([...parentSets].flatMap(([id, values]) =>
+    values.length ? [[id, values[0]]] : []));
+  return { nodes, parents, parentSets, children };
 }
 
 export function layout(diagram, { includeCollapsed = false } = {}) {
-  const { nodes, parents, children } = indexTopology(diagram);
+  const { nodes, parents, parentSets, children } = indexTopology(diagram);
   const graph = new dagre.graphlib.Graph().setDefaultEdgeLabel(() => ({}));
   graph.setGraph({ rankdir: "TB", nodesep: 36, ranksep: 76 });
-  const stack = diagram.nodes.filter(node => !parents.has(node.id)).map(node => node.id).reverse();
+  const stack = diagram.nodes.filter(node => !parentSets.get(node.id).length)
+    .map(node => node.id).reverse();
   const order = [];
+  const visited = new Set();
   while (stack.length) {
     const id = stack.pop();
+    if (visited.has(id)) continue;
+    visited.add(id);
     graph.setNode(id, { ...CARD });
     order.push(id);
     if (includeCollapsed || !nodes.get(id).collapsed) stack.push(...children.get(id).slice().reverse());
   }
   for (const { parent, child } of diagram.feeds) {
-    if (graph.hasNode(child)) graph.setEdge(parent, child);
+    if (graph.hasNode(parent) && graph.hasNode(child)) graph.setEdge(parent, child);
   }
   dagre.layout(graph);
   const positions = new Map();
@@ -67,31 +76,68 @@ export function descendants(children, id) {
   const pending = [...children.get(id)];
   while (pending.length) {
     const child = pending.pop();
+    if (result.has(child)) continue;
     result.add(child);
     pending.push(...children.get(child));
   }
   return result;
 }
 
-export function validParent(parents, child, parent) {
-  for (let ancestor = parent; ancestor; ancestor = parents.get(ancestor)) {
+export function validParent(parentSets, child, parent) {
+  const pending = [parent];
+  const visited = new Set();
+  while (pending.length) {
+    const ancestor = pending.pop();
+    if (!ancestor) continue;
     if (ancestor === child) return false;
+    if (visited.has(ancestor)) continue;
+    visited.add(ancestor);
+    const parents = parentSets.get(ancestor);
+    if (Array.isArray(parents)) pending.push(...parents);
+    else if (parentSets.has(ancestor)) pending.push(parents);
   }
   return true;
 }
 
+export function canConnect(parentSets, nodes, child, parent) {
+  const existing = parentSets.get(child) ?? [];
+  return validParent(parentSets, child, parent) &&
+    (nodes.get(child)?.type === "surge_protector" || !existing.length || existing.includes(parent));
+}
+
 export function setParent(diagram, child, parent) {
-  const { parents } = indexTopology(diagram);
-  if (!validParent(parents, child, parent) || (parents.get(child) ?? "") === parent) {
+  const { nodes, parentSets } = indexTopology(diagram);
+  if (!parent) {
+    if (!parentSets.get(child)?.length) return diagram;
+    return {
+      ...diagram,
+      feeds: diagram.feeds.filter(feed => feed.child !== child),
+      meters: diagram.meters.map(meter => meter.node_id === child ?
+        { ...meter, on_feed: false } : meter),
+    };
+  }
+  if (!validParent(parentSets, child, parent) || parentSets.get(child)?.includes(parent)) {
     return diagram;
   }
+  const multipleInputs = nodes.get(child)?.type === "surge_protector";
   return {
     ...diagram,
     feeds: [
-      ...diagram.feeds.filter(feed => feed.child !== child),
-      ...(parent ? [{ parent, child }] : []),
+      ...diagram.feeds.filter(feed => multipleInputs || feed.child !== child),
+      { parent, child },
     ],
-    meters: parent ? diagram.meters :
+    meters: diagram.meters,
+  };
+}
+
+export function removeFeed(diagram, parent, child) {
+  const feeds = diagram.feeds.filter(feed => feed.parent !== parent || feed.child !== child);
+  if (feeds.length === diagram.feeds.length) return diagram;
+  const stillConnected = feeds.some(feed => feed.child === child);
+  return {
+    ...diagram,
+    feeds,
+    meters: stillConnected ? diagram.meters :
       diagram.meters.map(meter => meter.node_id === child ? { ...meter, on_feed: false } : meter),
   };
 }
@@ -112,14 +158,19 @@ export function updateNode(diagram, id, patch) {
 }
 
 export function removeNode(diagram, id) {
-  const { parents, children } = indexTopology(diagram);
-  let next = { ...diagram, meters: diagram.meters.filter(meter => meter.node_id !== id) };
-  for (const child of children.get(id)) next = setParent(next, child, parents.get(id) ?? "");
-  return {
-    ...next,
-    nodes: next.nodes.filter(node => node.id !== id),
-    feeds: next.feeds.filter(feed => feed.child !== id),
+  const { nodes, parentSets, children } = indexTopology(diagram);
+  const ancestors = parentSets.get(id) ?? [];
+  let next = {
+    ...diagram,
+    nodes: diagram.nodes.filter(node => node.id !== id),
+    feeds: diagram.feeds.filter(feed => feed.parent !== id && feed.child !== id),
+    meters: diagram.meters.filter(meter => meter.node_id !== id),
   };
+  for (const child of children.get(id)) {
+    const destinations = nodes.get(child)?.type === "surge_protector" ? ancestors : ancestors.slice(0, 1);
+    for (const parent of destinations) next = setParent(next, child, parent);
+  }
+  return next;
 }
 
 export function moveMeter(diagram, entity, node, onFeed) {
@@ -131,11 +182,11 @@ export function moveMeter(diagram, entity, node, onFeed) {
 }
 
 export function dropParent(diagram, positions, point, child = "") {
-  const parents = new Map(diagram.feeds.map(feed => [feed.child, feed.parent]));
+  const { parentSets } = indexTopology(diagram);
   let candidate = "";
   let distance = Infinity;
   for (const [id, position] of positions) {
-    if (!validParent(parents, child, id)) continue;
+    if (!validParent(parentSets, child, id)) continue;
     const dx = Math.abs(point.x - position.x - CARD.width / 2);
     const dy = point.y - position.y;
     if (dx > CARD.width / 2 + 20 || dy < 10 || dy > CARD.height + 75) continue;

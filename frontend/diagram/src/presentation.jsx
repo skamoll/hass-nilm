@@ -2,7 +2,7 @@ import {
   mdiAirConditioner, mdiBattery, mdiDishwasher, mdiElectricSwitch, mdiElectricSwitchClosed,
   mdiEvStation, mdiFan, mdiFlash, mdiFridge, mdiFridgeOutline, mdiFridgeTop, mdiFuse,
   mdiHairDryer, mdiLightbulb, mdiMeterElectric, mdiMicrowave, mdiNas, mdiPowerPlug,
-  mdiShieldCheck, mdiSolarPanel, mdiSolarPowerVariant, mdiStove, mdiTelevision,
+  mdiShieldCheck, mdiSolarPanel, mdiSolarPowerVariant, mdiSourceBranch, mdiStove, mdiTelevision,
   mdiTransmissionTower, mdiTumbleDryer, mdiWashingMachine, mdiWaterBoiler,
   mdiWaterCheck, mdiWifi, mdiZigbee,
 } from "@mdi/js";
@@ -20,6 +20,7 @@ export const TYPES = {
   rcd: ["protectionCategory", mdiFuse],
   breaker: ["protectionCategory", mdiElectricSwitchClosed],
   subpanel: ["distributionCategory", mdiElectricSwitch],
+  junction: ["distributionCategory", mdiSourceBranch],
   meter_zigbee: ["metersCategory", mdiZigbee],
   meter_wifi: ["metersCategory", mdiWifi],
   smart_plug: ["metersCategory", mdiPowerPlug],

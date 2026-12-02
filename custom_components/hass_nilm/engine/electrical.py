@@ -12,7 +12,7 @@ from .self_check import MIN_CHECKED_CYCLES, MIN_CONFIRMATION_PCT
 
 SUPPLY_TYPES = frozenset({"grid", "solar_panels", "inverter", "battery"})
 PROTECTION_TYPES = frozenset({"main_switch", "surge_protector", "rcd", "breaker"})
-DISTRIBUTION_TYPES = frozenset({"subpanel"})
+DISTRIBUTION_TYPES = frozenset({"subpanel", "junction"})
 METER_TYPES = frozenset({"meter_zigbee", "meter_wifi", "meter_generic", "smart_plug"})
 LOAD_TYPES = frozenset(
     {
@@ -115,20 +115,42 @@ class Diagram:
                 raise ValueError("invalid_icon")
             if node.color not in COLORS or node.clamp_access not in PLACEMENT_VALUES:
                 raise ValueError("invalid_node")
-        parents: dict[str, str] = {}
+        parents: dict[str, list[str]] = defaultdict(list)
+        children: dict[str, list[str]] = defaultdict(list)
+        seen_feeds: set[tuple[str, str]] = set()
         for feed in self.feeds:
-            if feed.parent not in nodes or feed.child not in nodes or feed.child in parents:
+            pair = (feed.parent, feed.child)
+            if (
+                feed.parent not in nodes
+                or feed.child not in nodes
+                or pair in seen_feeds
+                or feed.parent == feed.child
+            ):
                 raise ValueError("invalid_feed")
-            parents[feed.child] = feed.parent
-        checked: set[str] = set()
+            seen_feeds.add(pair)
+            parents[feed.child].append(feed.parent)
+            children[feed.parent].append(feed.child)
+        if any(
+            len(values) > 1 and nodes[node_id].type != "surge_protector"
+            for node_id, values in parents.items()
+        ):
+            raise ValueError("invalid_feed")
+        visiting: set[str] = set()
+        visited: set[str] = set()
+
+        def visit(node_id: str) -> None:
+            if node_id in visiting:
+                raise ValueError("feed_cycle")
+            if node_id in visited:
+                return
+            visiting.add(node_id)
+            for child_id in children[node_id]:
+                visit(child_id)
+            visiting.remove(node_id)
+            visited.add(node_id)
+
         for node_id in nodes:
-            path: set[str] = set()
-            while node_id in parents and node_id not in checked:
-                if node_id in path:
-                    raise ValueError("feed_cycle")
-                path.add(node_id)
-                node_id = parents[node_id]
-            checked.update(path)
+            visit(node_id)
         entities: set[str] = set()
         for meter in self.meters:
             if meter.node_id not in nodes or (meter.on_feed and meter.node_id not in parents):
@@ -212,9 +234,10 @@ class DiagramAnalysis:
         self, diagram: Diagram, evidence: Mapping[ProfileLink, ProfileEvidence] | None = None
     ) -> None:
         self.nodes = {node.id: node for node in diagram.nodes}
-        self.parents = {feed.child: feed.parent for feed in diagram.feeds}
+        self.parents: dict[str, list[str]] = defaultdict(list)
         self.children: dict[str, list[str]] = defaultdict(list)
         for feed in diagram.feeds:
+            self.parents[feed.child].append(feed.parent)
             self.children[feed.parent].append(feed.child)
         self.meters: dict[str, list[Meter]] = defaultdict(list)
         for meter in diagram.meters:
@@ -222,16 +245,25 @@ class DiagramAnalysis:
         self.evidence = evidence or {}
 
     def _ancestry(self, node_id: str) -> Iterable[str]:
-        yield node_id
-        while node_id in self.parents:
-            node_id = self.parents[node_id]
-            yield node_id
+        pending = [node_id]
+        visited: set[str] = set()
+        while pending:
+            current = pending.pop()
+            if current in visited:
+                continue
+            visited.add(current)
+            yield current
+            pending.extend(reversed(self.parents[current]))
 
     def _other_loads(self, point: str, target: str) -> list[Node]:
         pending = [point]
         loads = []
+        visited: set[str] = set()
         while pending:
             node_id = pending.pop()
+            if node_id in visited:
+                continue
+            visited.add(node_id)
             node = self.nodes[node_id]
             if node_id != target and (
                 node.type in LOAD_TYPES
@@ -294,11 +326,12 @@ class DiagramAnalysis:
         else:
             point_node = self.nodes[point_id]
             others = self._other_loads(point_id, node_id)
-            parent_id = self.parents.get(point_id)
+            parent_ids = self.parents.get(point_id, [])
             placement = {
                 "node_id": point_id,
                 "name": point_node.name,
-                "parent_name": self.nodes[parent_id].name if parent_id else None,
+                "parent_name": ", ".join(self.nodes[parent_id].name for parent_id in parent_ids)
+                if parent_ids else None,
                 "access": point_node.clamp_access,
                 "other_loads": [node.name for node in others],
             }

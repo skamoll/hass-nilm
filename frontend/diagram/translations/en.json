@@ -33,6 +33,9 @@
   "name": "Name",
   "type": "Block type",
   "upstream": "Fed by",
+  "inputs": "Inputs",
+  "addInput": "Add supply",
+  "removeInput": "Remove supply",
   "root": "Independent root",
   "note": "Notes",
   "icon": "Custom MDI icon",
@@ -123,6 +126,8 @@
   "protectionHelp": "Add one block for each device. Set the RCD that feeds each breaker, and give breakers their panel labels.",
   "subpanelQuestion": "Which feeds lead to sub-panels?",
   "subpanelHelp": "Add each sub-panel and choose its upstream breaker or connection. The breaker and sub-panel can have their own downstream blocks.",
+  "distributionQuestion": "Where do the feeds branch?",
+  "distributionHelp": "Add a junction when one line supplies several devices or protective components.",
   "loadsQuestion": "Which appliances are on each breaker?",
   "loadsHelp": "Check the inferred profiles and known loads. Add missing appliances and choose the breaker, sub-panel or meter providing their supply.",
   "metersQuestion": "Which power meters are in this installation?",
@@ -168,7 +173,7 @@
     ],
     "surge_protector": [
       "Surge protector",
-      "Overvoltage protection"
+      "Overvoltage protection with multiple inputs"
     ],
     "rcd": [
       "RCD",
@@ -181,6 +186,10 @@
     "subpanel": [
       "Sub-panel",
       "Secondary distribution board"
+    ],
+    "junction": [
+      "Junction",
+      "Shared branch point: one input and multiple outputs"
     ],
     "meter_zigbee": [
       "Zigbee meter",

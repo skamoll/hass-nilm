@@ -6,7 +6,7 @@ import diagramStyles from "./style.css";
 import { Canvas } from "./Canvas.jsx";
 import { Advice, Inspector } from "./Inspector.jsx";
 import { interpolate, translations } from "./presentation.jsx";
-import { layout, removeNode, setParent, withPositions } from "./topology.js";
+import { layout, removeFeed, removeNode, withPositions } from "./topology.js";
 import { Wizard } from "./Wizard.jsx";
 
 const HISTORY_LIMIT = 60;
@@ -38,9 +38,10 @@ function Editor({ hass }) {
   const fileInput = useRef(null);
   const positions = useMemo(() => diagram ? layout(diagram) : new Map(), [diagram]);
   const dirty = saved !== diagram;
-  const active = diagram?.nodes.some(node => node.id === selection?.id) &&
-    (selection.kind !== "feed" || diagram.feeds.some(feed => feed.child === selection.id)) ?
-    selection : null;
+  const active = selection?.kind === "feed" ?
+    diagram?.feeds.some(feed => JSON.stringify([feed.parent, feed.child]) === selection.id) ?
+      selection : null :
+    diagram?.nodes.some(node => node.id === selection?.id) ? selection : null;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -185,8 +186,10 @@ function Editor({ hass }) {
       redo();
     } else if (active && (event.key === "Delete" || event.key === "Backspace")) {
       event.preventDefault();
-      commit(active.kind === "node" ? removeNode(diagram, active.id) :
-        setParent(diagram, active.id, ""));
+        const feed = active.kind === "feed" ? diagram.feeds.find(item =>
+          JSON.stringify([item.parent, item.child]) === active.id) : null;
+        commit(active.kind === "node" ? removeNode(diagram, active.id) :
+          removeFeed(diagram, feed.parent, feed.child));
       select(null);
     }
   };

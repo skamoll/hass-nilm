@@ -96,6 +96,10 @@ input[type=checkbox] { accent-color: var(--accent); }
 .profiles, .triggers { padding-inline-start: 18px; margin-block: 0; }
 .profiles li { margin-bottom: 5px; }
 .profiles button { min-height: 27px; padding: 0 6px; margin-inline-start: 5px; }
+.feed-parents { display: grid; gap: 4px; padding: 0; margin: 0; list-style: none; }
+.feed-parents li { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.feed-parents li span { overflow-wrap: anywhere; }
+.feed-parents button { min-height: 28px; }
 .meter-list, .meter-add, .meter-fields[open] { display: grid; gap: 6px; }
 .meter-list { border-block: 1px solid var(--line); padding-block: 10px; }
 .meter-fields { padding: 6px; border: 1px solid var(--line); border-radius: 5px; }

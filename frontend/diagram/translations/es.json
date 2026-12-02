@@ -33,6 +33,9 @@
   "name": "Nombre",
   "type": "Tipo de bloque",
   "upstream": "Alimentado por",
+  "inputs": "Entradas",
+  "addInput": "Añadir alimentación",
+  "removeInput": "Quitar alimentación",
   "root": "Raíz independiente",
   "note": "Notas",
   "icon": "Icono MDI personalizado",
@@ -123,6 +126,8 @@
   "protectionHelp": "Añade un bloque por elemento. Indica qué diferencial alimenta cada magnetotérmico y ponle la etiqueta del cuadro.",
   "subpanelQuestion": "¿Qué líneas llegan a un subcuadro?",
   "subpanelHelp": "Añade cada subcuadro y elige su magnetotérmico o conexión aguas arriba. El magnetotérmico y el subcuadro pueden alimentar otros bloques.",
+  "distributionQuestion": "¿Dónde se ramifican las líneas?",
+  "distributionHelp": "Añade una derivación cuando una misma línea alimente varios equipos o protecciones.",
   "loadsQuestion": "¿Qué aparatos hay en cada magnetotérmico?",
   "loadsHelp": "Comprueba los perfiles y las cargas conocidas de la propuesta. Añade los aparatos que falten y elige su magnetotérmico, subcuadro o medidor.",
   "metersQuestion": "¿Qué medidores de potencia hay en la instalación?",
@@ -168,7 +173,7 @@
     ],
     "surge_protector": [
       "Protector de sobretensiones",
-      "Protección contra sobretensiones"
+      "Protección contra sobretensiones con varias entradas posibles"
     ],
     "rcd": [
       "Diferencial",
@@ -181,6 +186,10 @@
     "subpanel": [
       "Subcuadro",
       "Cuadro eléctrico secundario"
+    ],
+    "junction": [
+      "Derivación",
+      "Punto común: una entrada y varias salidas"
     ],
     "meter_zigbee": [
       "Medidor Zigbee",
