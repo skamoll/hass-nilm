@@ -209,12 +209,6 @@ export function Canvas({
     if (nodes.get(parent)?.collapsed) next = updateNode(next, parent, { collapsed: false });
     commit(next);
   };
-  const snapParent = node => {
-    const parent = dropParent(diagram, positions, {
-      x: node.position.x + CARD.width / 2, y: node.position.y - DROP_GAP,
-    }, node.id);
-    return nodes.get(node.id).free && parents.get(node.id) === parent ? "" : parent;
-  };
   return <div className="workbench">
     <Palette {...{ t }} start={showDrag} move={showDrag} cancel={resetPointer}
       add={type => add(type, selection?.kind === "node" ? selection.id : "")}
@@ -235,10 +229,9 @@ export function Canvas({
         onEdgeClick={(_, edge) => choose("feed", edge.id)}
         onNodeDrag={(_, node) => {
           setDragged({ id: node.id, position: node.position, branch: descendants(children, node.id) });
-          setSnap(snapParent(node));
         }}
         onNodeDragStop={(_, node) => {
-          commit(moveBlock(diagram, node.id, snapParent(node), node.position, positions.get(node.id)));
+          commit(moveBlock(diagram, node.id, "", node.position, positions.get(node.id)));
           setDragged(null);
           setSnap("");
           choose("node", node.id);

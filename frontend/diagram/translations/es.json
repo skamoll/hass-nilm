@@ -18,6 +18,8 @@
   "imported": "Esquema importado. Guarda para aplicarlo a esta instancia de Home Assistant.",
   "undo": "Deshacer",
   "redo": "Rehacer",
+  "reorder": "Reordenar nodos",
+  "reorderHelp": "Alinear los nodos según sus conexiones",
   "export": "Exportar JSON",
   "import": "Importar JSON",
   "palette": "Paleta de bloques",

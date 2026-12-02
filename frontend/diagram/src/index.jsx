@@ -208,6 +208,11 @@ function Editor({ hass }) {
           <button type="button" aria-label={t.redo} title={t.redo}
             disabled={!history.forward.length} onClick={redo}>↷</button>
         </div>
+        <button type="button" title={t.reorderHelp}
+          disabled={!diagram.nodes.some(node => node.free)}
+          onClick={() => commit({ ...diagram,
+            nodes: diagram.nodes.map(node => node.free ? { ...node, free: false } : node),
+          })}>{t.reorder}</button>
         <button type="button" onClick={() => setReview(!review)} aria-expanded={review}>
           {t.diagnostics}{suggestions?.length > 0 && ` (${suggestions.length})`}
         </button>

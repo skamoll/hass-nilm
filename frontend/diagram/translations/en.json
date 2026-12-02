@@ -18,6 +18,8 @@
   "imported": "Diagram imported. Save to apply it to this Home Assistant instance.",
   "undo": "Undo",
   "redo": "Redo",
+  "reorder": "Reorder nodes",
+  "reorderHelp": "Arrange nodes by their connections",
   "export": "Export JSON",
   "import": "Import JSON",
   "palette": "Block palette",
