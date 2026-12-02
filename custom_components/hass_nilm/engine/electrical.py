@@ -13,7 +13,7 @@ from .self_check import MIN_CHECKED_CYCLES, MIN_CONFIRMATION_PCT
 SUPPLY_TYPES = frozenset({"grid", "solar_panels", "inverter", "battery"})
 SOURCE_ONLY_TYPES = frozenset({"grid", "solar_panels"})
 PROTECTION_TYPES = frozenset({"main_switch", "surge_protector", "rcd", "breaker"})
-MULTI_INPUT_TYPES = frozenset({"surge_protector", "inverter"})
+MULTI_INPUT_TYPES = frozenset({"surge_protector", "inverter", "junction"})
 DISTRIBUTION_TYPES = frozenset({"subpanel", "junction"})
 METER_TYPES = frozenset({"meter_zigbee", "meter_wifi", "meter_generic", "smart_plug"})
 LOAD_TYPES = frozenset(

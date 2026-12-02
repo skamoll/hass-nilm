@@ -82,15 +82,18 @@ test("surge_protector and inverter accept multiple inputs while ordinary nodes s
       block("rcd_fv", { type: "rcd" }),
       block("surge", { type: "surge_protector" }),
       block("inv", { type: "inverter" }),
+      block("bus", { type: "junction" }),
       block("breaker", { type: "breaker" }),
     ],
-    feeds: [feed("icp", "surge"), feed("pv", "inv"), feed("icp", "breaker")],
+    feeds: [feed("icp", "surge"), feed("pv", "inv"), feed("icp", "bus"), feed("icp", "breaker")],
   };
   const withSurge = setParent(diagram, "surge", "rcd_fv");
   assert.equal(withSurge.feeds.filter(item => item.child === "surge").length, 2);
   const withInv = setParent(withSurge, "inv", "rcd_fv");
   assert.equal(withInv.feeds.filter(item => item.child === "inv").length, 2);
-  const singleBreaker = setParent(withInv, "breaker", "rcd_fv", { sourceHandle: "right", targetHandle: "left" });
+  const withBus = setParent(withInv, "bus", "rcd_fv");
+  assert.equal(withBus.feeds.filter(item => item.child === "bus").length, 2);
+  const singleBreaker = setParent(withBus, "breaker", "rcd_fv", { sourceHandle: "right", targetHandle: "left" });
   assert.deepEqual(
     singleBreaker.feeds.filter(item => item.child === "breaker"),
     [{ parent: "rcd_fv", child: "breaker", source_handle: "right", target_handle: "left" }],

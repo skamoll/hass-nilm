@@ -9,7 +9,7 @@ export const LOADS = new Set([
   "water_treatment", "load",
 ]);
 export const METER_TYPES = new Set(["meter_zigbee", "meter_wifi", "meter_generic", "smart_plug"]);
-export const MULTI_INPUT_TYPES = new Set(["surge_protector", "inverter"]);
+export const MULTI_INPUT_TYPES = new Set(["surge_protector", "inverter", "junction"]);
 export const SOURCE_ONLY_TYPES = new Set(["grid", "solar_panels"]);
 export const LATERAL_TYPES = new Set(["rcd", "breaker"]);
 export const COLORS = ["blue", "green", "amber", "red", "purple", "slate"];

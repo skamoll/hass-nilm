@@ -193,7 +193,7 @@
     ],
     "junction": [
       "Junction",
-      "Shared branch point: one input and multiple outputs"
+      "Shared branch bus with multiple inputs and outputs"
     ],
     "meter_zigbee": [
       "Zigbee meter",

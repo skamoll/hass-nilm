@@ -318,15 +318,18 @@ def test_surge_protector_and_inverter_allow_multiple_inputs():
             Node("rcd_fv", "rcd", "Diferencial FV"),
             Node("surge", "surge_protector", "Protector"),
             Node("inv", "inverter", "Inversor"),
+            Node("bus", "junction", "Derivación FV/VE"),
         ),
         feeds=(
             Feed("icp", "surge"),
             Feed("rcd_fv", "surge"),
             Feed("pv", "inv"),
             Feed("rcd_fv", "inv"),
+            Feed("icp", "bus"),
+            Feed("rcd_fv", "bus"),
         ),
     )
-    assert len(diagram.feeds) == 4
+    assert len(diagram.feeds) == 6
     with pytest.raises(ValueError, match="invalid_feed"):
         Diagram(
             nodes=(
