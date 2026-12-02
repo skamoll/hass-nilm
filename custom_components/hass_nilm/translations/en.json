@@ -12,7 +12,8 @@
           "median_window": "Median filter window (samples)",
           "baseline_floor_w": "Constant standby floor to subtract",
           "known_loads_json": "Known switched loads (JSON)",
-          "upstream_power_entity": "Upstream meter for edge timing (optional)"
+          "upstream_power_entity": "Upstream meter for edge timing (optional)",
+          "auto_calibrate_submeters": "Calibrate sub-meters to the parent by energy"
         }
       }
     },
@@ -44,7 +45,8 @@
           "median_window": "Median filter window (samples)",
           "baseline_floor_w": "Constant standby floor to subtract",
           "known_loads_json": "Known switched loads (JSON)",
-          "upstream_power_entity": "Upstream meter for edge timing (optional)"
+          "upstream_power_entity": "Upstream meter for edge timing (optional)",
+          "auto_calibrate_submeters": "Calibrate sub-meters to the parent by energy"
         }
       },
       "add_appliance": {

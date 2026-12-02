@@ -12,7 +12,8 @@
           "median_window": "Ventana del filtro de mediana (muestras)",
           "baseline_floor_w": "Base constante de reposo a restar",
           "known_loads_json": "Cargas conmutadas conocidas (JSON)",
-          "upstream_power_entity": "Medidor de arriba para afinar arranques y paradas (opcional)"
+          "upstream_power_entity": "Medidor de arriba para afinar arranques y paradas (opcional)",
+          "auto_calibrate_submeters": "Calibrar los submedidores con el medidor padre (por energía)"
         }
       }
     },
@@ -44,7 +45,8 @@
           "median_window": "Ventana del filtro de mediana (muestras)",
           "baseline_floor_w": "Base constante de reposo a restar",
           "known_loads_json": "Cargas conmutadas conocidas (JSON)",
-          "upstream_power_entity": "Medidor de arriba para afinar arranques y paradas (opcional)"
+          "upstream_power_entity": "Medidor de arriba para afinar arranques y paradas (opcional)",
+          "auto_calibrate_submeters": "Calibrar los submedidores con el medidor padre (por energía)"
         }
       },
       "add_appliance": {

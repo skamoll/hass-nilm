@@ -1,8 +1,10 @@
-"""Opt-in scaling of sub-meters that read higher than the parent meter.
+"""Opt-in scaling of sub-meters against the parent meter, from energy over hours.
 
-On 2026-12-01 the Tongou breaker meters summed +4-10 % above the Shelly EM Gen3 RCD
-channel, flattening the RCD line's residual to 0 W. Scaling is off by default so the
-energy audit keeps showing the raw disagreement.
+On 2026-12-01 the Tongou breaker meters looked +4-10 % above the Shelly EM Gen3 RCD
+channel instant by instant, but over 24 h the energy gap was only +3.0 % (ID1) and
++0.8 % (ID2): most of the instant gap was reporting lag. An instant-based scale fell to
+its 0.85 floor and created a fake 11-12 % residual; the scale now follows energy.
+Scaling is off by default so the energy audit keeps showing the raw disagreement.
 """
 
 from __future__ import annotations
@@ -19,28 +21,50 @@ from custom_components.hass_nilm.engine import (
 T0 = datetime(2026, 12, 2, 12, 0, 0, tzinfo=UTC)
 
 
-def _run(auto: bool) -> list:
-    cfg = SourceLineConfig(
-        line_id="id1", name="ID1", skew_hold_s=0.0, median_window=1, auto_calibrate_submeters=auto
+def _tracker(auto: bool) -> ResidualTracker:
+    return ResidualTracker(
+        SourceLineConfig(
+            line_id="id1",
+            name="ID1",
+            skew_hold_s=0.0,
+            median_window=1,
+            auto_calibrate_submeters=auto,
+        )
     )
-    tracker = ResidualTracker(cfg)
+
+
+def _run(tracker: ResidualTracker, samples) -> list:
     out = []
-    for i in range(120):
+    for i, (parent_w, sub_w) in enumerate(samples):
         ts = T0 + timedelta(seconds=15 * i)
-        # Parent 300 W; the only sub-meter reads 10 % high (330 W) for the same load.
-        sub = (SubmeterReading("sensor.tongou", 330.0, ts),)
-        out.append(tracker.update(LineSample(ts, 300.0, sub)))
+        out.append(
+            tracker.update(LineSample(ts, parent_w, (SubmeterReading("sensor.tongou", sub_w, ts),)))
+        )
     return out
 
 
 def test_calibration_is_off_by_default() -> None:
     assert SourceLineConfig(line_id="x", name="x").auto_calibrate_submeters is False
-    res = _run(auto=False)[-1]
+    res = _run(_tracker(False), [(300.0, 330.0)] * 960)[-1]
     assert res.submeter_scale == 1.0
     assert res.submeters_power_w == 330.0
 
 
-def test_calibration_converges_when_enabled() -> None:
-    res = _run(auto=True)[-1]
-    assert 0.89 <= res.submeter_scale <= 0.92
-    assert abs(res.submeters_power_w - 300.0) <= 5.0
+def test_calibration_follows_energy_gain() -> None:
+    # 4 h of a sub-meter reading 10 % high: scale -> 300 / 330.
+    res = _run(_tracker(True), [(300.0, 330.0)] * 960)[-1]
+    assert abs(res.submeter_scale - 300.0 / 330.0) < 0.005
+    assert abs(res.submeters_power_w - 300.0) <= 2.0
+
+
+def test_reporting_lag_does_not_bias_the_scale() -> None:
+    # Same meters (no gain error); a 500 W load switches every 5 min and the sub-meter
+    # reports each change one sample (15 s) late. Instant comparisons would see the
+    # sub-meter above the parent at every switch-off; energy does not.
+    samples = []
+    for i in range(960):
+        on_parent = (i // 20) % 2 == 0
+        on_sub = ((i - 1) // 20) % 2 == 0 if i > 0 else on_parent
+        samples.append((100.0 + 500.0 * on_parent, 100.0 + 500.0 * on_sub))
+    res = _run(_tracker(True), samples)[-1]
+    assert res.submeter_scale > 0.99

@@ -16,6 +16,7 @@ from .const import (
     CONF_APPLIANCE_ID,
     CONF_APPLIANCE_NAME,
     CONF_APPLIANCES,
+    CONF_AUTO_CALIBRATE_SUBMETERS,
     CONF_ARCHETYPE,
     CONF_BASELINE_FLOOR_W,
     CONF_DEDICATED_METER,
@@ -123,6 +124,11 @@ def _line_schema(defaults: dict[str, Any]) -> vol.Schema:
                 CONF_KNOWN_LOADS_JSON,
                 default=str(defaults.get(CONF_KNOWN_LOADS_JSON, "")),
             ): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+            # Scale sub-meters to the parent by energy over ~a day (corrects their gain).
+            vol.Optional(
+                CONF_AUTO_CALIBRATE_SUBMETERS,
+                default=bool(defaults.get(CONF_AUTO_CALIBRATE_SUBMETERS, False)),
+            ): selector.BooleanSelector(),
             # Faster meter upstream of this line (e.g. the RCD clamp): cycle edges are
             # anchored to it. Leave empty to keep anchoring off.
             vol.Optional(

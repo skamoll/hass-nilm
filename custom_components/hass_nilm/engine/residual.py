@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -22,6 +23,12 @@ class ResidualResult:
     submeter_scale: float = 1.0
 
 
+# Calibration window: ~1 day time constant, needs 500 Wh of sub-meter energy first.
+_CAL_TAU_S = 86_400.0
+_CAL_MIN_WH = 500.0
+_CAL_MAX_GAP_S = 900.0
+
+
 class ResidualTracker:
     """Subtract known child sub-meters from a parent meter while guarding against polling skew."""
 
@@ -37,6 +44,14 @@ class ResidualTracker:
         self._skew_anchor_parent_w: float = 0.0
         self._skew_anchor_sub_w: float = 0.0
         self._submeter_scale: float = 1.0
+        # Energy-weighted calibration: parent and sub-meter energy with exponential
+        # forgetting. Instant comparisons mostly measure reporting lag between meters,
+        # not a gain error; over hours the lag cancels out and only the gain remains.
+        self._cal_ts: datetime | None = None
+        self._cal_parent_w: float = 0.0
+        self._cal_sub_w: float = 0.0
+        self._cal_parent_wh: float = 0.0
+        self._cal_sub_wh: float = 0.0
 
     def update(self, sample: LineSample) -> ResidualResult:
         """Process a LineSample and return raw + skew-safe filtered residual power."""
@@ -71,20 +86,8 @@ class ResidualTracker:
             else:
                 self._skew_until = None
 
-        if (
-            self._config.auto_calibrate_submeters
-            and not skew_active
-            and self._prev_parent_w is not None
-            and parent_w >= 40.0
-            and sub_sum_w >= 40.0
-            and abs(parent_w - self._prev_parent_w) < 15.0
-            and abs(sub_sum_w - self._prev_submeters_sum_w) < 15.0
-        ):
-            if sub_sum_w * self._submeter_scale > parent_w + 2.0:
-                target_scale = max(0.85, min(1.0, parent_w / sub_sum_w))
-                self._submeter_scale = 0.85 * self._submeter_scale + 0.15 * target_scale
-            elif self._submeter_scale < 1.0 and sub_sum_w < parent_w * 0.90:
-                self._submeter_scale = min(1.0, self._submeter_scale + 0.002)
+        if self._config.auto_calibrate_submeters:
+            self._update_scale(sample.timestamp, parent_w, sub_sum_w)
 
         scaled_sub_w = (
             sub_sum_w * self._submeter_scale if self._config.auto_calibrate_submeters else sub_sum_w
@@ -107,6 +110,20 @@ class ResidualTracker:
             skew_guard_active=skew_active,
             submeter_scale=round(self._submeter_scale, 4),
         )
+
+    def _update_scale(self, ts: datetime, parent_w: float, sub_sum_w: float) -> None:
+        """Scale = parent energy / sub-meter energy over ~a day, within [0.85, 1.0]."""
+        if self._cal_ts is not None:
+            dt_s = (ts - self._cal_ts).total_seconds()
+            if 0.0 < dt_s <= _CAL_MAX_GAP_S:
+                keep = math.exp(-dt_s / _CAL_TAU_S)
+                self._cal_parent_wh = self._cal_parent_wh * keep + self._cal_parent_w * dt_s / 3600
+                self._cal_sub_wh = self._cal_sub_wh * keep + self._cal_sub_w * dt_s / 3600
+        self._cal_ts = ts
+        self._cal_parent_w = parent_w
+        self._cal_sub_w = sub_sum_w
+        if self._cal_sub_wh >= _CAL_MIN_WH and self._cal_parent_wh > 0.0:
+            self._submeter_scale = max(0.85, min(1.0, self._cal_parent_wh / self._cal_sub_wh))
 
     def _remember(self, ts: datetime, parent_w: float, sub_sum_w: float) -> None:
         """Keep samples inside skew_hold_s plus the latest older one as baseline."""
