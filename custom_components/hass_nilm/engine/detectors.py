@@ -27,6 +27,10 @@ _REST_BAND_W = 15.0
 _SPIKE_MAX_S = 6.0
 _SPIKE_MIN_RATIO = 2.0
 _SPIKE_START_WINDOW_S = 60.0
+# While running, the latched step follows only small drifts (compressor warming up),
+# never a jump caused by another load starting on the same circuit.
+_LATCH_DRIFT_MIN_W = 10.0
+_LATCH_DRIFT_RATIO = 0.15
 
 
 @dataclass(slots=True)
@@ -153,6 +157,7 @@ class StepDetector(BaseApplianceDetector):
         self._state: str = "off"  # off | pending | running
         self._start_ts: datetime | None = None
         self._latched_w: float = 0.0
+        self._base_w: float = 0.0
         self._peak_w: float = 0.0
         self._pending_prev_ts: datetime | None = None
         self._pending_prev_w: float = 0.0
@@ -243,6 +248,7 @@ class StepDetector(BaseApplianceDetector):
             if matched:
                 self._start_ts = ts
                 self._latched_w = latched_w
+                self._base_w = 0.0 if p.dedicated_meter else base_w
                 self._peak_w = residual_w if p.dedicated_meter else latched_w
                 self._pending_prev_ts = ts
                 self._pending_prev_w = latched_w
@@ -289,6 +295,15 @@ class StepDetector(BaseApplianceDetector):
 
             if (ts - self._start_ts).total_seconds() >= self._confirm_hold_s:
                 self._state = "running"
+                # The start has settled by now (an inrush decays within seconds), so the
+                # step above the pre-start level is the appliance's own running power.
+                settled_w = residual_w - self._base_w
+                if (
+                    not p.dedicated_meter
+                    and p.nominal_power_w is None
+                    and p.min_power_w <= settled_w <= p.max_power_w
+                ):
+                    self._latched_w = settled_w
                 if not self._defer_energy:
                     self.total_energy_kwh += self._pending_kwh
                 self.current_cycle_energy_kwh = self._pending_kwh
@@ -375,8 +390,15 @@ class StepDetector(BaseApplianceDetector):
         elif p.nominal_power_w is not None:
             cur_w = min(residual_w, p.nominal_power_w)
         else:
-            if p.min_power_w <= residual_w <= p.max_power_w:
-                self._latched_w = 0.8 * self._latched_w + 0.2 * residual_w
+            # Track the appliance's own step above the pre-start level, not the whole
+            # line: other loads on the circuit (a 30 W base) would otherwise creep into
+            # the latched step until the real stop edge no longer matches it.
+            # Only small drifts refine it: a second load joining on the same circuit is a
+            # jump, not drift, and must not be absorbed into this appliance's step.
+            step_w = residual_w - self._base_w
+            drift_tol = max(_LATCH_DRIFT_MIN_W, _LATCH_DRIFT_RATIO * self._latched_w)
+            if abs(step_w - self._latched_w) <= drift_tol:
+                self._latched_w = 0.8 * self._latched_w + 0.2 * step_w
             cur_w = min(residual_w, self._latched_w)
         self._peak_w = max(self._peak_w, cur_w)
         return DetectorStepOutput(
