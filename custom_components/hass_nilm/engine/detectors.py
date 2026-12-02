@@ -15,6 +15,18 @@ from .models import (
 )
 
 _RAMP_WINDOW_SECONDS = 15.0
+# Rest level: the line must hold within _REST_BAND_W for _REST_HOLD_S to count as at rest.
+# A compressor start spike (0.4-1.2 kW for 1-2 s) must not replace it, otherwise the
+# 15 s ramp window can lose the pre-start level and the start is never recognised.
+_REST_HOLD_S = 10.0
+_REST_BAND_W = 15.0
+# The rest level is only used for a start that follows an inrush spike: short (seconds;
+# a 5 s reporting meter plus the median filter can stretch it) and at least
+# _SPIKE_MIN_RATIO times the running step above rest (seen 2.6-9.5x on real fridges and
+# freezers). An air fryer swinging between 1.5 and 1.9 kW (about 1.2x) does not qualify.
+_SPIKE_MAX_S = 6.0
+_SPIKE_MIN_RATIO = 2.0
+_SPIKE_START_WINDOW_S = 60.0
 
 
 @dataclass(slots=True)
@@ -146,6 +158,48 @@ class StepDetector(BaseApplianceDetector):
         self._pending_prev_w: float = 0.0
         self._pending_kwh: float = 0.0
         self._low_since: datetime | None = None
+        self._rest_w: float | None = None
+        self._stable_ref_w: float | None = None
+        self._stable_since: datetime | None = None
+        self._left_rest_at: datetime | None = None
+        self._high_first: datetime | None = None
+        self._high_last: datetime | None = None
+        self._high_peak_w: float = 0.0
+
+    def _track_rest(self, ts: datetime, residual_w: float) -> None:
+        """Remember the last level the line held for _REST_HOLD_S and spikes since leaving it."""
+        p = self.profile
+        if self._stable_ref_w is None or abs(residual_w - self._stable_ref_w) > _REST_BAND_W:
+            if self._rest_w is not None and self._left_rest_at is None:
+                self._left_rest_at = ts
+            self._stable_ref_w = residual_w
+            self._stable_since = ts
+        else:
+            assert self._stable_since is not None
+            if (ts - self._stable_since).total_seconds() >= _REST_HOLD_S:
+                self._rest_w = self._stable_ref_w
+                self._left_rest_at = None
+                self._high_first = self._high_last = None
+                self._high_peak_w = 0.0
+                return
+        if self._left_rest_at is not None and residual_w > p.max_power_w + p.edge_tolerance_w:
+            self._high_first = self._high_first or ts
+            self._high_last = ts
+            self._high_peak_w = max(self._high_peak_w, residual_w)
+
+    def _spike_rest_w(self, ts: datetime, residual_w: float) -> float | None:
+        """Rest level to compare a start against, only right after an inrush spike."""
+        if self._rest_w is None or self._left_rest_at is None or self._high_first is None:
+            return None
+        assert self._high_last is not None
+        if (self._high_last - self._high_first).total_seconds() > _SPIKE_MAX_S:
+            return None
+        if (ts - self._left_rest_at).total_seconds() > _SPIKE_START_WINDOW_S:
+            return None
+        step_w = residual_w - self._rest_w
+        if step_w <= 0 or self._high_peak_w - self._rest_w < _SPIKE_MIN_RATIO * step_w:
+            return None
+        return self._rest_w
 
     def _matches_on_edge(self, residual_w: float, min_recent_w: float) -> tuple[bool, float]:
         p = self.profile
@@ -178,9 +232,14 @@ class StepDetector(BaseApplianceDetector):
     def step(self, ts: datetime, residual_w: float, *, max_gap_s: float) -> DetectorStepOutput:
         min_recent_w, max_recent_w = self._push_recent(ts, residual_w)
         p = self.profile
+        rest_w = self._spike_rest_w(ts, residual_w)
+        self._track_rest(ts, residual_w)
 
         if self._state == "off":
-            matched, latched_w = self._matches_on_edge(residual_w, min_recent_w)
+            # After a short start spike, compare against the pre-start rest level too: with
+            # sparse samples the ramp window can be left holding only the spike.
+            base_w = min_recent_w if rest_w is None else min(min_recent_w, rest_w)
+            matched, latched_w = self._matches_on_edge(residual_w, base_w)
             if matched:
                 self._start_ts = ts
                 self._latched_w = latched_w
