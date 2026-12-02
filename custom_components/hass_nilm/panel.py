@@ -20,6 +20,7 @@ from .const import (
     CONF_SUBMETER_ENTITIES,
     DOMAIN,
 )
+from .diagram import register_diagram_commands
 
 ASSET_URL = "/hass_nilm_frontend"
 
@@ -30,6 +31,7 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
         [StaticPathConfig(ASSET_URL, str(Path(__file__).parent / "frontend"), False)]
     )
     websocket_api.async_register_command(hass, websocket_catalog)
+    register_diagram_commands(hass)
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path="hass-nilm",
