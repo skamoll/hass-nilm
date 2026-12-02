@@ -79,12 +79,14 @@ def _load_type(name: str) -> str:
 
 
 def _distribution_type(label: str) -> str | None:
-    name = _normalize(label.replace("_", " "))
-    if re.search(r"subcuadro|sub.?panel", name):
-        return "subpanel"
+    name = _normalize(label.replace("_", " ")).strip()
+    if re.search(r"^p\d+\b|magnetotermico|breaker", name):
+        return "breaker"
     if re.search(r"diferencial|\brcd\b|\bid\s*\d", name):
         return "rcd"
-    if re.search(r"magnetotermico|breaker|\bp\d+\b", name):
+    if re.search(r"subcuadro|sub.?panel", name):
+        return "subpanel"
+    if re.search(r"\bp\d+\b", name):
         return "breaker"
     return None
 

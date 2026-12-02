@@ -297,3 +297,14 @@ def test_proposal_flags_conflicting_ancestry_and_pins_dedicated_meter():
     assert Feed("line/a", "line/b") in diagram.feeds
     meter = next(meter for meter in diagram.meters if meter.entity_id == "sensor.d")
     assert meter.node_id == "profile/d/tv"
+
+
+def test_proposal_distinguishes_a_breaker_from_the_subpanel_it_feeds():
+    lines = [
+        ConfiguredLine("p07", "P07 Subcuadro garaje", "sensor.p07", ("sensor.garage",)),
+        ConfiguredLine("garage", "Subcuadro garaje", "sensor.garage"),
+    ]
+    diagram, warnings = propose_diagram(lines, {}, {})
+    assert warnings == []
+    assert [node.type for node in diagram.nodes] == ["breaker", "subpanel"]
+    assert diagram.feeds == (Feed("line/p07", "line/garage"),)
