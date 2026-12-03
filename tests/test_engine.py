@@ -518,3 +518,67 @@ def test_air_fryer_survives_thermostat_cuts_real_session() -> None:
     cyc = cycles[0]
     assert 5.0 <= cyc.duration_min <= 6.5  # 10:48:19 -> ~10:53:43
     assert 0.15 <= cyc.energy_kwh <= 0.22  # ~1.9 kW net for ~5.5 min
+
+
+def test_air_fryer_resistance_cycling_does_not_open_combi() -> None:
+    """Switching of an already-running fryer must not open false combi cycles."""
+    cfg = SourceLineConfig(line_id="p04", name="P04", skew_hold_s=0.0, median_window=3)
+    fryer = ApplianceProfile(
+        appliance_id="freidora",
+        name="Freidora",
+        archetype=Archetype.STEP,
+        min_power_w=1150.0,
+        max_power_w=2300.0,
+        edge_tolerance_w=150.0,
+        min_on_s=210.0,
+        min_cycle_energy_kwh=0.05,
+        off_debounce_s=45.0,
+        priority=50,
+    )
+    combi = ApplianceProfile(
+        appliance_id="combi",
+        name="Combi",
+        archetype=Archetype.STEP,
+        min_power_w=50.0,
+        max_power_w=130.0,
+        edge_tolerance_w=25.0,
+        min_on_s=60.0,
+        max_on_s=14400.0,
+        min_cycle_energy_kwh=0.02,
+        priority=100,
+    )
+    engine = NilmLineEngine(cfg, [fryer, combi])
+    t = 0
+    for _ in range(3):
+        engine.process_sample(LineSample(_ts(t), 10.0))
+        t += 15
+    for _ in range(16):
+        engine.process_sample(LineSample(_ts(t), 1850.0))
+        t += 15
+    combi_running_during_fryer = False
+    for _ in range(6):
+        for _ in range(2):
+            fr = engine.process_sample(LineSample(_ts(t), 45.0))
+            combi_running_during_fryer |= fr.appliances["combi"].is_running
+            t += 15
+        for _ in range(6):
+            fr = engine.process_sample(LineSample(_ts(t), 1925.0))
+            combi_running_during_fryer |= fr.appliances["combi"].is_running
+            t += 15
+    for _ in range(8):
+        fr = engine.process_sample(LineSample(_ts(t), 10.0))
+        combi_running_during_fryer |= fr.appliances["combi"].is_running
+        t += 15
+    assert not combi_running_during_fryer
+
+    # A real combi cycle after the fryer finishes still detects normally.
+    for _ in range(160):
+        fr = engine.process_sample(LineSample(_ts(t), 75.0))
+        t += 15
+    assert fr.appliances["combi"].is_running
+    cycles = []
+    for _ in range(6):
+        fr = engine.process_sample(LineSample(_ts(t), 10.0))
+        cycles.extend(fr.completed_cycles)
+        t += 15
+    assert any(c.appliance_id == "combi" for c in cycles)

@@ -328,6 +328,36 @@ class NilmReferenceConfirmationSensor(CoordinatorEntity[ReferenceSelfCheck], Sen
         }
 
 
+class NilmVirtualMeterSensor(NilmLineEntity, SensorEntity):
+    """Virtual power meter for the sole unmetered circuit under a parent meter."""
+
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: NilmLineCoordinator, meter_name: str) -> None:
+        super().__init__(coordinator, "virtual_meter")
+        self._attr_name = meter_name
+
+    @property
+    def native_value(self) -> float | None:
+        frame = self.coordinator.data
+        return None if frame is None else frame.unexplained_power_w
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        frame = self.coordinator.data
+        if frame is None:
+            return {"virtual_meter": True}
+        return {
+            "virtual_meter": True,
+            "submeter_scale": frame.submeter_scale,
+            "parent_power_w": frame.parent_power_w,
+            "submeters_power_w": frame.submeters_power_w,
+        }
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -336,6 +366,8 @@ async def async_setup_entry(
     """Set up SourceLine diagnostic sensors and per-appliance NILM sensors."""
     coord: NilmLineCoordinator = hass.data[DOMAIN][entry.entry_id]
     entities: list[SensorEntity] = [NilmLineDiagnosticSensor(coord, desc) for desc in LINE_SENSORS]
+    if coord.virtual_meter_name:
+        entities.append(NilmVirtualMeterSensor(coord, coord.virtual_meter_name))
     for aid, prof in coord.engine.profiles.items():
         arch = prof.archetype.value
         entities.extend(

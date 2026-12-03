@@ -23,6 +23,7 @@ CONF_BASELINE_FLOOR_W = "baseline_floor_w"
 CONF_AUTO_CALIBRATE_SUBMETERS = "auto_calibrate_submeters"
 CONF_UPSTREAM_POWER_ENTITY = "upstream_power_entity"
 CONF_UPSTREAM_APPARENT_POWER_ENTITY = "upstream_apparent_power_entity"
+CONF_VIRTUAL_METER_NAME = "virtual_meter_name"
 CONF_APPLIANCES = "appliances"
 
 # Appliance profile configuration keys

@@ -410,3 +410,54 @@ async def test_ha_silent_submeter_uses_energy_counter(tmp_path: Path) -> None:
         await hass.async_block_till_done()
     finally:
         await hass.async_stop()
+
+
+@pytest.mark.asyncio
+async def test_ha_virtual_meter_sensor_tracks_unmetered_residual(tmp_path: Path) -> None:
+    """A parent line with a sole unmetered circuit exposes its virtual power sensor."""
+    from custom_components.hass_nilm.const import CONF_SUBMETER_ENTITIES, CONF_VIRTUAL_METER_NAME
+
+    (tmp_path / "custom_components").symlink_to(
+        Path(__file__).resolve().parent.parent / "custom_components"
+    )
+    hass = HomeAssistant(str(tmp_path))
+    hass.config.skip_pip = True
+    loader.async_setup(hass)
+    await bootstrap.async_from_config_dict({}, hass)
+    await hass.async_start()
+    try:
+        hass.states.async_set("sensor.id2_power", "240", {"unit_of_measurement": "W"})
+        hass.states.async_set("sensor.p03_power", "150", {"unit_of_measurement": "W"})
+        entry = ConfigEntry(
+            version=1,
+            minor_version=1,
+            domain=DOMAIN,
+            title="ID2",
+            data={
+                CONF_LINE_NAME: "ID2",
+                CONF_PARENT_POWER_ENTITY: "sensor.id2_power",
+            },
+            options={
+                CONF_SUBMETER_ENTITIES: ["sensor.p03_power"],
+                CONF_VIRTUAL_METER_NAME: "P11 - Barrera parking",
+                CONF_SKEW_HOLD_S: 0.0,
+                CONF_MEDIAN_WINDOW: 1,
+            },
+            source="user",
+            unique_id="sensor.id2_power_virtual",
+            discovery_keys={},
+            subentries_data=None,
+        )
+        await hass.config_entries.async_add(entry)
+        await hass.async_block_till_done()
+        assert entry.state is ConfigEntryState.LOADED
+
+        state = hass.states.get("sensor.id2_p11_barrera_parking")
+        assert state is not None
+        assert float(state.state) == pytest.approx(90.0)
+        assert state.attributes["virtual_meter"] is True
+
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+    finally:
+        await hass.async_stop()

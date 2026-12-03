@@ -30,6 +30,8 @@ from .residual import ResidualTracker
 
 RUNTIME_SNAPSHOT_VERSION = 1
 RUNTIME_SNAPSHOT_MAX_AGE_S = 15 * 60
+CALIBRATION_SNAPSHOT_MAX_AGE_S = 7 * 86_400
+_SWITCH_RAMP_WINDOW_S = 60.0
 
 
 def _fingerprint(value: Any) -> str:
@@ -86,6 +88,10 @@ class NilmLineEngine:
         self._prev_parent_ts: datetime | None = None
         self._prev_parent_w: float | None = None
         self._anchored_starts: dict[str, datetime] = {}
+        self._prev_filtered_residual_w: float | None = None
+        self._was_active: set[str] = set()
+        self._prev_raw_powers: dict[str, float] = {}
+        self._recent_jumps: deque[tuple[datetime, float, frozenset[str]]] = deque(maxlen=64)
         self._detectors: dict[str, BaseApplianceDetector] = {}
         for prof in profiles:
             self.add_or_update_profile(prof)
@@ -132,6 +138,12 @@ class NilmLineEngine:
             self._prev_parent_ts = previous._prev_parent_ts
             self._prev_parent_w = previous._prev_parent_w
             self._anchored_starts = previous._anchored_starts
+            self._prev_filtered_residual_w = previous._prev_filtered_residual_w
+            self._was_active = set(previous._was_active)
+            self._prev_raw_powers = dict(previous._prev_raw_powers)
+            self._recent_jumps = deque(previous._recent_jumps, maxlen=64)
+        elif self.config.auto_calibrate_submeters and previous.config.auto_calibrate_submeters:
+            self._residual.restore_calibration(previous._residual.snapshot_calibration())
         same_skew = previous.config.skew_hold_s == self.config.skew_hold_s
         kept: list[str] = []
         for aid, old in previous._detectors.items():
@@ -152,6 +164,7 @@ class NilmLineEngine:
             "version": RUNTIME_SNAPSHOT_VERSION,
             "saved_at": saved_at,
             "line_fingerprint": self._line_fingerprint,
+            "calibration": self._residual.snapshot_calibration(),
             "appliances": {
                 aid: {
                     "profile_fingerprint": _fingerprint(asdict(det.profile)),
@@ -170,9 +183,12 @@ class NilmLineEngine:
         ):
             return ()
         saved_at = snapshot.get("saved_at")
-        if not isinstance(saved_at, int | float) or not (
-            0 <= now - saved_at <= RUNTIME_SNAPSHOT_MAX_AGE_S
-        ):
+        if not isinstance(saved_at, int | float) or now < saved_at:
+            return ()
+        age_s = now - saved_at
+        if self.config.auto_calibrate_submeters and age_s <= CALIBRATION_SNAPSHOT_MAX_AGE_S:
+            self._residual.restore_calibration(snapshot.get("calibration"), age_s=age_s)
+        if age_s > RUNTIME_SNAPSHOT_MAX_AGE_S:
             return ()
         appliances = snapshot.get("appliances")
         if not isinstance(appliances, dict):
@@ -281,6 +297,24 @@ class NilmLineEngine:
         raw_powers: dict[str, float] = {}
         priorities: dict[str, int] = {}
 
+        cutoff = sample.timestamp - timedelta(seconds=_SWITCH_RAMP_WINDOW_S)
+        while self._recent_jumps and self._recent_jumps[0][0] < cutoff:
+            self._recent_jumps.popleft()
+        if self._prev_filtered_residual_w is not None and self._was_active:
+            line_jump_w = abs(res.filtered_residual_w - self._prev_filtered_residual_w)
+            min_active_w = min(
+                (
+                    self._detectors[a].profile.min_power_w
+                    for a in self._was_active
+                    if a in self._detectors
+                ),
+                default=0.0,
+            )
+            if line_jump_w > 0.0 and line_jump_w >= min_active_w * 0.5:
+                self._recent_jumps.append(
+                    (sample.timestamp, line_jump_w, frozenset(self._was_active))
+                )
+
         # Step higher-priority detectors first and subtract dedicated/higher-tier demand
         ordered_detectors = sorted(
             self._detectors.values(),
@@ -289,11 +323,17 @@ class NilmLineEngine:
         available_for_next_w = res.filtered_residual_w
         for det in ordered_detectors:
             aid = det.profile.appliance_id
+            max_own_jump = det.profile.max_power_w + det.profile.edge_tolerance_w
+            suppress_new_start = any(
+                j_w > max_own_jump and any(other != aid for other in active_aids)
+                for _, j_w, active_aids in self._recent_jumps
+            )
             out = det.step(
                 sample.timestamp,
                 available_for_next_w,
                 max_gap_s=self.config.max_integration_gap_s,
                 reactive_var=sample.reactive_power_var,
+                suppress_new_start=suppress_new_start,
             )
             if (
                 out.is_running
@@ -320,8 +360,23 @@ class NilmLineEngine:
             step_outputs[aid] = out
             raw_powers[aid] = max(0.0, out.raw_power_w)
             priorities[aid] = det.profile.priority
+            if not det.profile.dedicated_meter:
+                raw_jump_w = abs(raw_powers[aid] - self._prev_raw_powers.get(aid, 0.0))
+                if (
+                    (out.is_running or aid in self._was_active)
+                    and raw_jump_w >= det.profile.min_power_w * 0.5
+                ):
+                    self._recent_jumps.append((sample.timestamp, raw_jump_w, frozenset({aid})))
             if out.is_running and out.raw_power_w > 0.0 and not det.profile.dedicated_meter:
                 available_for_next_w = max(0.0, available_for_next_w - out.raw_power_w)
+
+        self._prev_filtered_residual_w = res.filtered_residual_w
+        self._was_active = {
+            aid
+            for aid, out in step_outputs.items()
+            if out.is_running and not self._detectors[aid].profile.dedicated_meter
+        }
+        self._prev_raw_powers = dict(raw_powers)
 
         clamped = _clamp_powers_by_priority(
             raw_powers,

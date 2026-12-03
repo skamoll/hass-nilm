@@ -223,6 +223,7 @@ class BaseApplianceDetector:
         *,
         max_gap_s: float,
         reactive_var: float | None = None,
+        suppress_new_start: bool = False,
     ) -> DetectorStepOutput:
         """Advance detector state by one residual sample."""
         raise NotImplementedError
@@ -345,6 +346,7 @@ class StepDetector(BaseApplianceDetector):
         *,
         max_gap_s: float,
         reactive_var: float | None = None,
+        suppress_new_start: bool = False,
     ) -> DetectorStepOutput:
         min_recent_w, max_recent_w = self._push_recent(ts, residual_w)
         base_q = self._push_recent_q(ts, reactive_var)
@@ -353,6 +355,8 @@ class StepDetector(BaseApplianceDetector):
         self._track_rest(ts, residual_w)
 
         if self._state == "off":
+            if suppress_new_start:
+                return DetectorStepOutput(is_running=False, phase="off", raw_power_w=0.0)
             # After a short start spike, compare against the pre-start rest level too: with
             # sparse samples the ramp window can be left holding only the spike.
             base_w = min_recent_w if rest_w is None else min(min_recent_w, rest_w)
@@ -603,9 +607,16 @@ class CyclingDetector(BaseApplianceDetector):
         *,
         max_gap_s: float,
         reactive_var: float | None = None,
+        suppress_new_start: bool = False,
     ) -> DetectorStepOutput:
         p = self.profile
-        sub = self._pulse.step(ts, residual_w, max_gap_s=max_gap_s, reactive_var=reactive_var)
+        sub = self._pulse.step(
+            ts,
+            residual_w,
+            max_gap_s=max_gap_s,
+            reactive_var=reactive_var,
+            suppress_new_start=suppress_new_start and not self._session_active,
+        )
         if sub.provisional_energy_commit_kwh > 0.0:
             self.total_energy_kwh += sub.provisional_energy_commit_kwh
             self.current_cycle_energy_kwh += sub.provisional_energy_commit_kwh
@@ -853,6 +864,7 @@ class MultiphaseDetector(BaseApplianceDetector):
         *,
         max_gap_s: float,
         reactive_var: float | None = None,
+        suppress_new_start: bool = False,
     ) -> DetectorStepOutput:
         p = self.profile
         self._push_recent(ts, residual_w)
@@ -860,6 +872,8 @@ class MultiphaseDetector(BaseApplianceDetector):
         activation_w = max(p.idle_threshold_w, p.min_power_w)
 
         if self._state == "off":
+            if suppress_new_start:
+                return DetectorStepOutput(is_running=False, phase="off", raw_power_w=0.0)
             if residual_w >= activation_w and residual_w <= p.max_power_w + p.edge_tolerance_w:
                 self._start_ts = ts
                 self._last_active_ts = ts

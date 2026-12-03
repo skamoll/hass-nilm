@@ -6,6 +6,7 @@ import math
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 from .filters import MedianFilter
 from .models import LineSample, SourceLineConfig
@@ -124,6 +125,42 @@ class ResidualTracker:
         self._cal_sub_w = sub_sum_w
         if self._cal_sub_wh >= _CAL_MIN_WH and self._cal_parent_wh > 0.0:
             self._submeter_scale = max(0.85, min(1.0, self._cal_parent_wh / self._cal_sub_wh))
+
+    def snapshot_calibration(self) -> dict[str, Any]:
+        """Return JSON-serializable energy-weighted sub-meter calibration state."""
+        return {
+            "submeter_scale": self._submeter_scale,
+            "cal_ts": self._cal_ts.isoformat() if self._cal_ts is not None else None,
+            "cal_parent_w": self._cal_parent_w,
+            "cal_sub_w": self._cal_sub_w,
+            "cal_parent_wh": self._cal_parent_wh,
+            "cal_sub_wh": self._cal_sub_wh,
+        }
+
+    def restore_calibration(self, state: Any, *, age_s: float = 0.0) -> bool:
+        """Restore sub-meter calibration, decaying accumulated energy by age_s."""
+        if not isinstance(state, dict):
+            return False
+        try:
+            scale = float(state["submeter_scale"])
+            parent_wh = float(state["cal_parent_wh"])
+            sub_wh = float(state["cal_sub_wh"])
+            parent_w = float(state.get("cal_parent_w", 0.0))
+            sub_w = float(state.get("cal_sub_w", 0.0))
+            cal_ts_raw = state.get("cal_ts")
+            cal_ts = datetime.fromisoformat(cal_ts_raw) if cal_ts_raw is not None else None
+        except (KeyError, TypeError, ValueError):
+            return False
+        if not (0.85 <= scale <= 1.0) or parent_wh < 0.0 or sub_wh < 0.0:
+            return False
+        keep = math.exp(-max(0.0, age_s) / _CAL_TAU_S)
+        self._submeter_scale = scale
+        self._cal_parent_wh = parent_wh * keep
+        self._cal_sub_wh = sub_wh * keep
+        self._cal_parent_w = parent_w
+        self._cal_sub_w = sub_w
+        self._cal_ts = cal_ts
+        return True
 
     def _remember(self, ts: datetime, parent_w: float, sub_sum_w: float) -> None:
         """Keep samples inside skew_hold_s plus the latest older one as baseline."""

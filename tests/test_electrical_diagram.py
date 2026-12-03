@@ -550,3 +550,39 @@ def test_v1_json_compatibility_and_full_round_trip():
     assert exported["version"] == 1
     reimported = Diagram.from_dict(exported)
     assert reimported == modern_v1
+
+
+def test_derive_line_inputs_virtual_meter_for_sole_unmetered_circuit():
+    diagram = Diagram(
+        nodes=(
+            Node("id1", "rcd", "ID1 - Piso y cocina"),
+            Node("p04", "breaker", "P04 - Potencia cocina"),
+            Node("p06", "breaker", "P06 - Potencia piso"),
+            Node("p12", "breaker", "P12 - Auxiliar"),
+        ),
+        feeds=(
+            Feed("id1", "p04"),
+            Feed("id1", "p06"),
+            Feed("id1", "p12"),
+        ),
+        meters=(
+            Meter("sensor.id1", "id1", False, "wifi", "meter_generic", "ID1"),
+            Meter("sensor.p04", "p04", False, "zigbee", "inline_meter", "P04"),
+            Meter("sensor.p06", "p06", False, "zigbee", "inline_meter", "P06"),
+        ),
+    )
+    analysis = DiagramAnalysis(diagram)
+    derived = analysis.derive_line_inputs("id1", "sensor.id1")
+    assert derived is not None
+    assert derived["submeter_entities"] == ["sensor.p04", "sensor.p06"]
+    assert derived["virtual_meter"] == {"node_id": "p12", "name": "P12 - Auxiliar"}
+
+    # With a second unmetered circuit, attribution is ambiguous -> no virtual meter.
+    ambiguous = Diagram(
+        nodes=(*diagram.nodes, Node("p13", "breaker", "P13 - Otro")),
+        feeds=(*diagram.feeds, Feed("id1", "p13")),
+        meters=diagram.meters,
+    )
+    derived_amb = DiagramAnalysis(ambiguous).derive_line_inputs("id1", "sensor.id1")
+    assert derived_amb is not None
+    assert derived_amb["virtual_meter"] is None

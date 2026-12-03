@@ -438,7 +438,7 @@ class DiagramAnalysis:
         dedicated = dedicated_appliances or set()
         root_id = next(
             (
-                m.node_id
+                item.node_id
                 for m in self.meters.values()
                 for item in m
                 if item.entity_id == parent_meter_entity
@@ -517,9 +517,66 @@ class DiagramAnalysis:
                 upstream_entity = cand
                 break
 
+        virtual_meter: dict[str, str] | None = None
+        if submeters:
+            uncovered = [
+                self.nodes[cid]
+                for cid in self.children[root_id]
+                if not self._branch_is_covered(
+                    cid,
+                    line_id=line_id,
+                    parent_meter_entity=parent_meter_entity,
+                    dedicated=dedicated,
+                )
+            ]
+            if len(uncovered) == 1:
+                virtual_meter = {"node_id": uncovered[0].id, "name": uncovered[0].name}
+
         return {
             "node_id": root_id,
             "submeter_entities": submeters,
             "known_loads": known_loads,
             "upstream_power_entity": upstream_entity,
+            "virtual_meter": virtual_meter,
         }
+
+    def _branch_is_covered(
+        self,
+        start_id: str,
+        *,
+        line_id: str,
+        parent_meter_entity: str,
+        dedicated: set[str],
+    ) -> bool:
+        """True when every path down from start_id hits a real meter or known load."""
+        stack = [start_id]
+        visited: set[str] = set()
+        while stack:
+            nid = stack.pop()
+            if nid in visited:
+                continue
+            visited.add(nid)
+            node = self.nodes[nid]
+            disaggregated_here = any(
+                link.line_id == line_id and link.appliance_id not in dedicated
+                for link in node.profiles
+            )
+            real_meters = [
+                m.entity_id
+                for m in self.meters[nid]
+                if m.entity_id != parent_meter_entity and not m.entity_id.endswith("_inferido")
+            ]
+            if real_meters and not disaggregated_here:
+                continue
+            if (
+                node.type in LOAD_TYPES
+                and node.state_entity
+                and not disaggregated_here
+                and _NOTE_WATTS_RE.search(node.notes)
+            ):
+                continue
+            children = self.children[nid]
+            if not children:
+                return False
+            stack.extend(children)
+        return True

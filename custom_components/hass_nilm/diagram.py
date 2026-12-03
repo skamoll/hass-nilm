@@ -27,6 +27,7 @@ from .const import (
     CONF_SKEW_HOLD_S,
     CONF_SUBMETER_ENTITIES,
     CONF_UPSTREAM_POWER_ENTITY,
+    CONF_VIRTUAL_METER_NAME,
     DEFAULT_SKEW_HOLD_S,
     DOMAIN,
 )
@@ -259,6 +260,8 @@ async def async_sync_lines_from_diagram(
         new_subs = derived["submeter_entities"] or list(merged.get(CONF_SUBMETER_ENTITIES) or [])
         new_known = derived["known_loads"] or merged.get(CONF_KNOWN_LOADS) or []
         new_up = derived["upstream_power_entity"] or ""
+        virtual_meter = derived.get("virtual_meter")
+        new_virtual = virtual_meter["name"] if virtual_meter else ""
         new_options = {
             **entry.options,
             CONF_SUBMETER_ENTITIES: new_subs,
@@ -267,6 +270,7 @@ async def async_sync_lines_from_diagram(
             if derived["known_loads"]
             else merged.get(CONF_KNOWN_LOADS_JSON, ""),
             CONF_UPSTREAM_POWER_ENTITY: new_up,
+            CONF_VIRTUAL_METER_NAME: new_virtual,
         }
         if (new_subs or new_known) and float(merged.get(CONF_SKEW_HOLD_S, 0.0)) <= 0.0:
             new_options[CONF_SKEW_HOLD_S] = DEFAULT_SKEW_HOLD_S
@@ -279,6 +283,7 @@ async def async_sync_lines_from_diagram(
                 "submeter_entities": new_subs,
                 "known_loads": new_known,
                 "upstream_power_entity": new_up or None,
+                "virtual_meter": virtual_meter,
             }
         )
     return {"updated_lines": updated}

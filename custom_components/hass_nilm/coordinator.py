@@ -59,6 +59,7 @@ from .const import (
     CONF_SUBMETER_ENTITIES,
     CONF_UPSTREAM_APPARENT_POWER_ENTITY,
     CONF_UPSTREAM_POWER_ENTITY,
+    CONF_VIRTUAL_METER_NAME,
     DEFAULT_BASELINE_FLOOR_W,
     DEFAULT_MEDIAN_WINDOW,
     DEFAULT_SKEW_DELTA_THRESHOLD_W,
@@ -236,6 +237,11 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
         self.upstream_power_entity_id: str | None = (
             str(merged[CONF_UPSTREAM_POWER_ENTITY])
             if merged.get(CONF_UPSTREAM_POWER_ENTITY)
+            else None
+        )
+        self.virtual_meter_name: str | None = (
+            str(merged[CONF_VIRTUAL_METER_NAME])
+            if merged.get(CONF_VIRTUAL_METER_NAME)
             else None
         )
         # Edge anchoring to an upstream meter is opt-in: it only applies when the line is
