@@ -6,6 +6,7 @@ and keeps a small store of patterns with their status:
 
 - ``pending``  - new: a Repairs issue asks "which appliance is this?"
 - ``named``    - the user named it and a detector profile was created
+- ``merged``   - the user attached it to a shared detector profile
 - ``ignored``  - the user said it is not worth tracking
 - ``known``    - an existing detector already explains it (never asked)
 
@@ -37,6 +38,7 @@ from .engine.discovery import (
     covered_by_profile,
     discover_patterns,
     flow_share,
+    merge_candidate_into_profile,
     profile_from_candidate,
     residual_series,
     same_pattern,
@@ -80,6 +82,10 @@ NONE_TEXT = "—"
 
 def issue_id_for(entry_id: str, candidate_id: str) -> str:
     return f"{ISSUE_PREFIX}{entry_id}_{candidate_id}"
+
+
+class PatternResolutionError(ValueError):
+    """The requested repair no longer applies or needs different input."""
 
 
 class PatternDiscovery:
@@ -256,10 +262,19 @@ class PatternDiscovery:
         """
         patterns: dict[str, dict[str, Any]] = self.data.setdefault("patterns", {})
         profiles = list(self.entry.options.get(CONF_APPLIANCES, []))
+        merged_into = {
+            pid: app[CONF_APPLIANCE_ID]
+            for app in profiles
+            for pid in app.get("merged_patterns", [])
+        }
         changed: list[str] = []
         for pid in list(patterns):
             pat = patterns[pid]
             if pat["status"] != "pending":
+                continue
+            if pid in merged_into:
+                pat["status"], pat["appliance_id"] = "merged", merged_into[pid]
+                changed.append(pid)
                 continue
             covered = covered_by_profile(pat["stats"], profiles)
             if covered:
@@ -417,33 +432,91 @@ class PatternDiscovery:
     async def async_resolve(self, pattern_id: str, name: str | None) -> str | None:
         """Name a pattern (creating its detector) or ignore it. Returns appliance_id."""
         pat = self.data.get("patterns", {}).get(pattern_id)
-        if pat is None:
-            return None
+        if pat is None or pat["status"] != "pending":
+            raise PatternResolutionError("pattern_changed")
         appliance_id: str | None = None
         if name and name.strip():
             profile = profile_from_candidate(pat["stats"], name)
             appliance_id = slugify(profile["name"])
             profile[CONF_APPLIANCE_ID] = appliance_id
-            apps = [
-                a
-                for a in self.entry.options.get(CONF_APPLIANCES, [])
-                if a.get(CONF_APPLIANCE_ID) != appliance_id
-            ]
+            apps = list(self.entry.options.get(CONF_APPLIANCES, []))
+            if not appliance_id or any(a.get(CONF_APPLIANCE_ID) == appliance_id for a in apps):
+                raise PatternResolutionError("name_in_use")
+            profile["learned_from"] = pattern_id
             apps.append(profile)
             pat["status"] = "named"
             pat["appliance_id"] = appliance_id
         else:
             pat["status"] = "ignored"
         pat["resolved_at"] = dt_util.utcnow().isoformat()
-        await self._store.async_save(self.data)
-        ir.async_delete_issue(self.hass, DOMAIN, issue_id_for(self.entry.entry_id, pattern_id))
         if appliance_id:
-            # Updating options reloads the entry; do it last.
             self.hass.config_entries.async_update_entry(
                 self.entry, options={**self.entry.options, CONF_APPLIANCES: apps}
             )
+        self._sync_issues()
+        await self._store.async_save(self.data)
+        return appliance_id
+
+    def merge_targets(self, pattern_id: str) -> dict[str, str]:
+        """Compatible targets within this entry, keyed by their kind and ID."""
+        patterns = self.data["patterns"]
+        source = patterns.get(pattern_id)
+        if not source or source["status"] != "pending":
+            return {}
+        candidate = source["stats"]
+        targets = {
+            f"profile:{app[CONF_APPLIANCE_ID]}": app["name"]
+            for app in self.entry.options.get(CONF_APPLIANCES, [])
+            if merge_candidate_into_profile(app, candidate) is not None
+        }
+        for pid, other in patterns.items():
+            if pid == pattern_id or other["status"] != "pending":
+                continue
+            stats = other["stats"]
+            if merge_candidate_into_profile(profile_from_candidate(stats, ""), candidate):
+                targets[f"pattern:{pid}"] = (
+                    f"{stats['power_w']:.0f} W · {stats['duration_min']:.0f} min"
+                )
+        return targets
+
+    async def async_merge(self, pattern_id: str, target: str, name: str = "") -> str:
+        """Attach a pattern to a detector, or build one from two pending patterns."""
+        if target not in self.merge_targets(pattern_id):
+            raise PatternResolutionError("pattern_changed")
+        kind, target_id = target.split(":", 1)
+        patterns = self.data["patterns"]
+        source = patterns[pattern_id]
+        apps = list(self.entry.options.get(CONF_APPLIANCES, []))
+        if kind == "profile":
+            if name.strip():
+                raise PatternResolutionError("existing_name")
+            index = next(i for i, app in enumerate(apps) if app[CONF_APPLIANCE_ID] == target_id)
+            primary = apps[index]
+            appliance_id = target_id
         else:
-            self._sync_issues()
+            if not name.strip():
+                raise PatternResolutionError("name_required")
+            appliance_id = slugify(name)
+            if not appliance_id or any(app[CONF_APPLIANCE_ID] == appliance_id for app in apps):
+                raise PatternResolutionError("name_in_use")
+            primary = profile_from_candidate(patterns[target_id]["stats"], name)
+            primary["learned_from"] = target_id
+            index = len(apps)
+        merged = merge_candidate_into_profile(primary, source["stats"])
+        assert merged is not None  # The target was validated against these same inputs.
+        merged[CONF_APPLIANCE_ID] = appliance_id
+        merged["merged_patterns"] = [*primary.get("merged_patterns", []), pattern_id]
+        apps[index : index + 1] = [merged]
+        now = dt_util.utcnow().isoformat()
+        source.update(status="merged", appliance_id=appliance_id, resolved_at=now)
+        if kind == "pattern":
+            patterns[target_id].update(status="named", appliance_id=appliance_id, resolved_at=now)
+        # Publish before yielding so another repair sees the new options and statuses together.
+        self.hass.config_entries.async_update_entry(
+            self.entry, options={**self.entry.options, CONF_APPLIANCES: apps}
+        )
+        self._sync_issues()
+        await self._store.async_save(self.data)
         return appliance_id
 
     def as_dict(self) -> dict[str, Any]:

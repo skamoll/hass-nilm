@@ -234,10 +234,11 @@
         "step": {
           "init": {
             "title": "Which appliance is this?",
-            "description": "Hass-NILM found a recurring pattern on **{line}**:\n\n- Power: **{power} W** · each run **{duration} min** · **{per_day}** runs/day (period: {period}) · **{kwh_day} kWh/day**\n- Usual hours: **{hours}** · busiest days: **{days}**\n- Last runs: {last}\n- Happens together with: **{coincide}**\n- Water: {water}\n- Hint: {hint}\n\nName it to create its detector automatically, or ignore it.",
+            "description": "Hass-NILM found a recurring pattern on **{line}**:\n\n- Power: **{power} W** · each run **{duration} min** · **{per_day}** runs/day (period: {period}) · **{kwh_day} kWh/day**\n- Usual hours: **{hours}** · busiest days: **{days}**\n- Last runs: {last}\n- Happens together with: **{coincide}**\n- Water: {water}\n- Hint: {hint}\n\nName it to create its detector automatically, merge it if a compatible target exists, or ignore it.",
             "menu_options": {
               "name_it": "Name this appliance",
-              "ignore": "Ignore this pattern"
+              "ignore": "Ignore this pattern",
+              "merge": "Merge with another pattern or profile"
             }
           },
           "name_it": {
@@ -246,13 +247,25 @@
             "data": {
               "name": "Appliance name"
             }
+          },
+          "merge": {
+            "title": "Merge load pattern",
+            "description": "Choose a compatible profile or pattern on this line. Enter a name if you choose another pending pattern. An existing profile keeps its name and its detection bounds are extended.",
+            "data": {
+              "target": "Merge target",
+              "name": "Name for a new detector"
+            }
           }
         },
         "error": {
-          "name_required": "Write a name, or go back and choose Ignore."
+          "name_required": "Write a name, or go back and choose Ignore.",
+          "name_in_use": "Use a new name that does not match an existing profile.",
+          "existing_name": "Leave the name blank to keep the existing profile name.",
+          "pattern_changed": "The pattern or target has changed. Reopen the repair."
         },
         "abort": {
-          "line_not_loaded": "This NILM line is not loaded right now. Try again later."
+          "line_not_loaded": "This NILM line is not loaded right now. Try again later.",
+          "pattern_changed": "The pattern or target has changed. Reopen the repair."
         }
       }
     },

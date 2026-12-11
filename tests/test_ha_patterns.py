@@ -288,5 +288,55 @@ async def test_new_pattern_is_asked_named_and_becomes_a_detector(
         assert result["type"] is FlowResultType.CREATE_ENTRY
         await hass.async_block_till_done()
         assert "hervidor" not in hass.data[DOMAIN][entry.entry_id].engine.profiles
+
+        # Two duration clusters can be joined before naming either one.
+        mgr = hass.data[DOMAIN][entry.entry_id].patterns
+        short = _cand("p213w_d27m", 213.0, 27.0, 1.0, "short run")
+        long = _cand("p229w_d121m", 229.0, 121.0, 1.0, "long run")
+        mgr.process_candidates([short, long])
+        short_issue = issue_id_for(entry.entry_id, short["candidate_id"])
+        long_issue = issue_id_for(entry.entry_id, long["candidate_id"])
+        result = await flows.async_init(DOMAIN, context={"issue_id": short_issue})
+        assert "merge" in result["menu_options"]
+        merge_flow = result["flow_id"]
+        result = await flows.async_configure(merge_flow, {"next_step_id": "merge"})
+        assert result["type"] is FlowResultType.FORM
+        target = f"pattern:{long['candidate_id']}"
+        result = await flows.async_configure(merge_flow, {"target": target})
+        assert result["errors"] == {"name": "name_required"}
+        result = await flows.async_configure(merge_flow, {"target": target, "name": "TV"})
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+
+        mgr = hass.data[DOMAIN][entry.entry_id].patterns
+        assert reg.async_get_issue(DOMAIN, short_issue) is None
+        assert reg.async_get_issue(DOMAIN, long_issue) is None
+        assert mgr.data["patterns"][short["candidate_id"]]["status"] == "merged"
+        assert mgr.data["patterns"][long["candidate_id"]]["status"] == "named"
+        tv = next(a for a in entry.options[CONF_APPLIANCES] if a[CONF_APPLIANCE_ID] == "tv")
+        assert tv["merged_patterns"] == [short["candidate_id"]]
+        assert tv["min_cycle_energy_kwh"] < short["energy_kwh_per_event"]
+        unique_id = f"{entry.entry_id}_tv_energy"
+        tv_entity = entities.async_get_entity_id("sensor", DOMAIN, unique_id)
+        assert tv_entity is not None
+
+        # A later compatible pattern extends the same detector without replacing its entities.
+        higher = _cand("p330w_d8m", 330.0, 8.0, 1.0, "higher power")
+        mgr.process_candidates([higher])
+        assert set(mgr.merge_targets(higher["candidate_id"])) == {"profile:tv"}
+        issue = issue_id_for(entry.entry_id, higher["candidate_id"])
+        result = await flows.async_init(DOMAIN, context={"issue_id": issue})
+        merge_flow = result["flow_id"]
+        await flows.async_configure(merge_flow, {"next_step_id": "merge"})
+        result = await flows.async_configure(merge_flow, {"target": "profile:tv"})
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+
+        profile = next(a for a in entry.options[CONF_APPLIANCES] if a[CONF_APPLIANCE_ID] == "tv")
+        assert profile[CONF_APPLIANCE_NAME] == "TV"
+        assert profile[CONF_MAX_POWER_W] > tv[CONF_MAX_POWER_W]
+        assert profile["merged_patterns"] == [short["candidate_id"], higher["candidate_id"]]
+        assert entities.async_get_entity_id("sensor", DOMAIN, unique_id) == tv_entity
+        assert reg.async_get_issue(DOMAIN, issue) is None
     finally:
         await hass.async_stop(force=True)

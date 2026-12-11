@@ -29,10 +29,12 @@ A Home Assistant custom integration for **non-intrusive load monitoring (NILM)**
 Each line learns from up to 30 days of Recorder power history. Discovery runs daily at 03:40 and five minutes after setup when the discovery state is missing or outdated.
 
 1. **Discover** - steady-state edges are detected, ON/OFF edges are paired into runs, and runs are grouped by power and duration (density peaks on a log scale). Each group is a *pattern*: median power, run length, runs per day, periodicity and a hint (fridge compressor, No Frost defrost, kettle...).
-2. **Ask** - every new pattern that no existing detector explains appears in **Settings > System > Repairs** as *"New load pattern on <line>: which appliance is it?"*. Open it and either **name** it or **ignore** it.
+2. **Ask** - every new pattern that no existing detector explains appears in **Settings > System > Repairs** as *"New load pattern on <line>: which appliance is it?"*. Open it to **name** it, **ignore** it, or **merge** it when a compatible target exists.
 3. **Build** - naming a pattern creates its detector automatically, with power bands and timings taken from the observed spread. Patterns are matched across days, so each one is asked once.
 
 Run it on demand with the `hass_nilm.discover_patterns` action (returns the learned patterns). History is read in 3-day chunks without attributes, off the event loop.
+
+Use **Merge** when two observations describe the same appliance on the same line. Choose another pending pattern and enter a name to create one step detector for both, or choose an existing step profile and leave the name blank. The power bands must overlap. Merging extends the detector's power and timing bounds and lowers the minimum cycle energy if needed. An existing profile retains its ID, entities, name, and other settings. The original observations remain in the discovery store.
 
 ## Trying changes on past data (replay)
 
@@ -71,7 +73,7 @@ Open **Settings → Devices & Services → Helpers** and look for a sensor creat
 
 Select a profile to inspect its power band, upstream sensor and downstream sub-meters. Profiles linked to discovery results also show the observed P10, median and P90 for power and run duration.
 
-Use **Edit profile** to rename or tune an appliance while keeping its detector ID and Home Assistant entity identities. **Delete profile** asks for confirmation before removing the detector. Unnamed patterns can be named or ignored in **Settings → System → Repairs**.
+Use **Edit profile** to rename or tune an appliance while keeping its detector ID and Home Assistant entity identities. **Delete profile** asks for confirmation before removing the detector. Manage unnamed patterns in **Settings → System → Repairs**.
 
 Set **Minimum energy to show as running** (`min_running_energy_kwh`) to suppress short false starts. The running and phase sensors stay off and the power sensor reads 0 W until a confirmed run accumulates that many kWh. The default of 0 publishes the run as soon as the detector confirms it. For example, a threshold of 0.005 kWh takes about 72 seconds to reach at 250 W. Use a threshold below the energy of the shortest run you want to see.
 
