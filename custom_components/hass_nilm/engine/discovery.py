@@ -611,6 +611,31 @@ def profile_from_candidate(cand: dict, name: str) -> dict:
     }
 
 
+def merge_candidate_into_profile(profile: dict, candidate: dict) -> dict | None:
+    """Extend a step profile only when both power bands overlap."""
+    if profile.get("archetype", "step") != "step" or profile.get("dedicated_meter"):
+        return None
+    learned = profile_from_candidate(candidate, profile["name"])
+    low, high = float(profile["min_power_w"]), float(profile["max_power_w"])
+    if learned["max_power_w"] < low or learned["min_power_w"] > high:
+        return None
+    max_duration = float(profile.get("max_duration_s", 0))
+    duration_range = candidate.get("duration_range_min") or (candidate["duration_min"],) * 2
+    if max_duration and duration_range[-1] * 60 >= max_duration:
+        return None
+    return {
+        **profile,
+        "min_power_w": min(low, learned["min_power_w"]),
+        "max_power_w": max(high, learned["max_power_w"]),
+        "min_on_s": min(float(profile.get("min_on_s", 15)), learned["min_on_s"]),
+        "max_on_s": max(float(profile.get("max_on_s", 14400)), learned["max_on_s"]),
+        "min_cycle_energy_kwh": min(
+            float(profile.get("min_cycle_energy_kwh", 0.02)),
+            learned["min_cycle_energy_kwh"],
+        ),
+    }
+
+
 def coincidences(
     per_event: Sequence[set[str]],
     per_random: Sequence[set[str]],
@@ -714,6 +739,7 @@ __all__ = [
     "detect_edges",
     "flow_share",
     "line_profile",
+    "merge_candidate_into_profile",
     "discover_patterns",
     "pair_edges",
     "profile_from_candidate",

@@ -234,10 +234,11 @@
         "step": {
           "init": {
             "title": "¿Qué electrodoméstico es este?",
-            "description": "Hass-NILM ha encontrado un patrón que se repite en **{line}**:\n\n- Potencia: **{power} W** · cada vez **{duration} min** · **{per_day}** veces al día (ritmo: {period}) · **{kwh_day} kWh/día**\n- Horas habituales: **{hours}** · días con más uso: **{days}**\n- Últimas veces: {last}\n- Coincide con: **{coincide}**\n- Agua: {water}\n- Pista: {hint}\n\nPonle nombre y se creará su detector automáticamente, o ignóralo.",
+            "description": "Hass-NILM ha encontrado un patrón que se repite en **{line}**:\n\n- Potencia: **{power} W** · cada vez **{duration} min** · **{per_day}** veces al día (ritmo: {period}) · **{kwh_day} kWh/día**\n- Horas habituales: **{hours}** · días con más uso: **{days}**\n- Últimas veces: {last}\n- Coincide con: **{coincide}**\n- Agua: {water}\n- Pista: {hint}\n\nPonle nombre y se creará su detector automáticamente. Si hay un destino compatible, puedes fusionarlo. También puedes ignorarlo.",
             "menu_options": {
               "name_it": "Ponerle nombre",
-              "ignore": "Ignorar este patrón"
+              "ignore": "Ignorar este patrón",
+              "merge": "Fusionar con otro patrón o perfil"
             }
           },
           "name_it": {
@@ -246,13 +247,25 @@
             "data": {
               "name": "Nombre del electrodoméstico"
             }
+          },
+          "merge": {
+            "title": "Fusionar patrón",
+            "description": "Elige un perfil o patrón compatible de este circuito. Si eliges otro patrón pendiente, escribe un nombre para el detector común. Si eliges un perfil, se conserva su nombre y se amplían los límites observados.",
+            "data": {
+              "target": "Destino",
+              "name": "Nombre del detector nuevo"
+            }
           }
         },
         "error": {
-          "name_required": "Escribe un nombre, o vuelve atrás y elige Ignorar."
+          "name_required": "Escribe un nombre, o vuelve atrás y elige Ignorar.",
+          "name_in_use": "Usa un nombre nuevo que no coincida con un perfil existente.",
+          "existing_name": "Deja el nombre vacío para conservar el del perfil existente.",
+          "pattern_changed": "El patrón o el destino ha cambiado. Vuelve a abrir la reparación."
         },
         "abort": {
-          "line_not_loaded": "Esta línea NILM no está cargada ahora mismo. Inténtalo más tarde."
+          "line_not_loaded": "Esta línea NILM no está cargada ahora mismo. Inténtalo más tarde.",
+          "pattern_changed": "El patrón o el destino ha cambiado. Vuelve a abrir la reparación."
         }
       }
     },
