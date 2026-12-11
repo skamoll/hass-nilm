@@ -240,9 +240,7 @@ class NilmLineCoordinator(DataUpdateCoordinator[LineFrame | None]):
             else None
         )
         self.virtual_meter_name: str | None = (
-            str(merged[CONF_VIRTUAL_METER_NAME])
-            if merged.get(CONF_VIRTUAL_METER_NAME)
-            else None
+            str(merged[CONF_VIRTUAL_METER_NAME]) if merged.get(CONF_VIRTUAL_METER_NAME) else None
         )
         # Edge anchoring to an upstream meter is opt-in: it only applies when the line is
         # configured with one (for example by syncing the electrical diagram).

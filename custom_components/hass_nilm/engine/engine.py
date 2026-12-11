@@ -363,9 +363,8 @@ class NilmLineEngine:
             if not det.profile.dedicated_meter:
                 raw_jump_w = abs(raw_powers[aid] - self._prev_raw_powers.get(aid, 0.0))
                 if (
-                    (out.is_running or aid in self._was_active)
-                    and raw_jump_w >= det.profile.min_power_w * 0.5
-                ):
+                    out.is_running or aid in self._was_active
+                ) and raw_jump_w >= det.profile.min_power_w * 0.5:
                     self._recent_jumps.append((sample.timestamp, raw_jump_w, frozenset({aid})))
             if out.is_running and out.raw_power_w > 0.0 and not det.profile.dedicated_meter:
                 available_for_next_w = max(0.0, available_for_next_w - out.raw_power_w)
