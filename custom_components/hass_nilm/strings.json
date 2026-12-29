@@ -13,7 +13,8 @@
           "baseline_floor_w": "Constant standby floor to subtract",
           "known_loads_json": "Known switched loads (JSON)",
           "upstream_power_entity": "Upstream meter for edge timing (optional)",
-          "auto_calibrate_submeters": "Calibrate sub-meters to the parent by energy"
+          "auto_calibrate_submeters": "Calibrate sub-meters to the parent by energy",
+          "learn_patterns": "Look for new appliances and ask about them"
         }
       }
     },
@@ -46,7 +47,8 @@
           "baseline_floor_w": "Constant standby floor to subtract",
           "known_loads_json": "Known switched loads (JSON)",
           "upstream_power_entity": "Upstream meter for edge timing (optional)",
-          "auto_calibrate_submeters": "Calibrate sub-meters to the parent by energy"
+          "auto_calibrate_submeters": "Calibrate sub-meters to the parent by energy",
+          "learn_patterns": "Look for new appliances and ask about them"
         }
       },
       "add_appliance": {
