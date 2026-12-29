@@ -34,6 +34,8 @@ Each line learns from up to 30 days of Recorder power history. Discovery runs da
 
 Run it on demand with the `hass_nilm.discover_patterns` action (returns the learned patterns). History is read in 3-day chunks without attributes, off the event loop.
 
+To stop these questions on a line (for example a main breaker that only adds up other lines), turn off **Look for new appliances and ask about them** in its source line settings. The line and its detectors keep measuring.
+
 Use **Merge** when two observations describe the same appliance on the same line. Choose another pending pattern and enter a name to create one step detector for both, or choose an existing step profile and leave the name blank. The power bands must overlap. Merging extends the detector's power and timing bounds and lowers the minimum cycle energy if needed. An existing profile retains its ID, entities, name, and other settings. The original observations remain in the discovery store.
 
 ## Trying changes on past data (replay)

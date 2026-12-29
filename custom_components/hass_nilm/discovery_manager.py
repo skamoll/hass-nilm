@@ -29,7 +29,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
-from .const import CONF_APPLIANCE_ID, CONF_APPLIANCES, DOMAIN
+from .const import CONF_APPLIANCE_ID, CONF_APPLIANCES, CONF_LEARN_PATTERNS, DOMAIN
 from .coordinator import state_to_watts
 from .engine.discovery import (
     DiscoveryConfig,
@@ -109,6 +109,12 @@ class PatternDiscovery:
         self._unsubs: list[CALLBACK_TYPE] = []
         self._running = False
 
+    @property
+    def enabled(self) -> bool:
+        """Whether this line looks for new appliances (on unless switched off)."""
+        merged = {**self.entry.data, **self.entry.options}
+        return bool(merged.get(CONF_LEARN_PATTERNS, True))
+
     async def async_setup(self) -> None:
         stored = await self._store.async_load()
         if stored:
@@ -118,6 +124,8 @@ class PatternDiscovery:
         if self._reconcile():
             self._store.async_delay_save(lambda: self.data, 1)
         self._sync_issues()
+        if not self.enabled:
+            return
         self._unsubs.append(
             async_track_time_change(
                 self.hass,
@@ -289,6 +297,8 @@ class PatternDiscovery:
     @callback
     def _asked(self) -> set[str]:
         """The pending patterns that get a Repairs question (biggest energy first)."""
+        if not self.enabled:
+            return set()
         patterns = self.data.get("patterns", {})
         pending = sorted(
             (pid for pid, p in patterns.items() if p["status"] == "pending"),

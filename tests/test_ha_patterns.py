@@ -29,6 +29,7 @@ from custom_components.hass_nilm.const import (
     CONF_APPLIANCE_NAME,
     CONF_APPLIANCES,
     CONF_ARCHETYPE,
+    CONF_LEARN_PATTERNS,
     CONF_LINE_NAME,
     CONF_MAX_POWER_W,
     CONF_MIN_POWER_W,
@@ -140,6 +141,19 @@ async def test_new_pattern_is_asked_named_and_becomes_a_detector(
         assert reg.async_get_issue(DOMAIN, issue_id_for(entry.entry_id, "p2000w_d3m")) is None
         issue = reg.async_get_issue(DOMAIN, freezer_issue)
         assert issue.is_fixable and issue.translation_placeholders["power"] == "70"
+
+        # Learning off for this line: no questions and no daily run; back on, they return.
+        for learn in (False, True):
+            hass.config_entries.async_update_entry(
+                entry, options={**entry.options, CONF_LEARN_PATTERNS: learn}
+            )
+            await hass.async_block_till_done()
+            manager = hass.data[DOMAIN][entry.entry_id].patterns
+            assert (reg.async_get_issue(DOMAIN, freezer_issue) is not None) is learn
+            assert (reg.async_get_issue(DOMAIN, lamp_issue) is not None) is learn
+            assert bool(manager._unsubs) is learn
+            assert manager.data["patterns"]["p70w_d16m"]["status"] == "pending"
+            assert hass.data[DOMAIN][entry.entry_id].engine.profiles  # still measuring
 
         # Same load seen again next day with slightly different stats: not re-asked.
         again = manager.process_candidates(

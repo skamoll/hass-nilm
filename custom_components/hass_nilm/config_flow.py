@@ -26,6 +26,7 @@ from .const import (
     CONF_HIGH_BLOCK_THRESHOLD_W,
     CONF_IDLE_THRESHOLD_W,
     CONF_KNOWN_LOADS_JSON,
+    CONF_LEARN_PATTERNS,
     CONF_LINE_NAME,
     CONF_MAX_DURATION_S,
     CONF_MAX_ON_S,
@@ -128,6 +129,11 @@ def _line_schema(defaults: dict[str, Any]) -> vol.Schema:
             vol.Optional(
                 CONF_AUTO_CALIBRATE_SUBMETERS,
                 default=bool(defaults.get(CONF_AUTO_CALIBRATE_SUBMETERS, False)),
+            ): selector.BooleanSelector(),
+            # Off: the line keeps measuring, but no new-appliance questions in Repairs.
+            vol.Optional(
+                CONF_LEARN_PATTERNS,
+                default=bool(defaults.get(CONF_LEARN_PATTERNS, True)),
             ): selector.BooleanSelector(),
             # Faster meter upstream of this line (e.g. the RCD clamp): cycle edges are
             # anchored to it. Leave empty to keep anchoring off.

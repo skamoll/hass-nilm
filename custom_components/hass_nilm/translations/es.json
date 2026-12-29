@@ -13,7 +13,8 @@
           "baseline_floor_w": "Base constante de reposo a restar",
           "known_loads_json": "Cargas conmutadas conocidas (JSON)",
           "upstream_power_entity": "Medidor de arriba para afinar arranques y paradas (opcional)",
-          "auto_calibrate_submeters": "Calibrar los submedidores con el medidor padre (por energía)"
+          "auto_calibrate_submeters": "Calibrar los submedidores con el medidor padre (por energía)",
+          "learn_patterns": "Buscar aparatos nuevos y preguntar por ellos"
         }
       }
     },
@@ -46,7 +47,8 @@
           "baseline_floor_w": "Base constante de reposo a restar",
           "known_loads_json": "Cargas conmutadas conocidas (JSON)",
           "upstream_power_entity": "Medidor de arriba para afinar arranques y paradas (opcional)",
-          "auto_calibrate_submeters": "Calibrar los submedidores con el medidor padre (por energía)"
+          "auto_calibrate_submeters": "Calibrar los submedidores con el medidor padre (por energía)",
+          "learn_patterns": "Buscar aparatos nuevos y preguntar por ellos"
         }
       },
       "add_appliance": {
